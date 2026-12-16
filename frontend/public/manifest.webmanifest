@@ -1,0 +1,18 @@
+{
+  "name": "MediQueue AI",
+  "short_name": "MediQueue",
+  "description": "Speak your symptom, find the right department and the hospital you will be seen at soonest, and book a token before you leave home.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0a524d",
+  "theme_color": "#0a524d",
+  "lang": "en-IN",
+  "categories": ["medical", "health"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

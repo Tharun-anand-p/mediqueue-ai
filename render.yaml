@@ -1,0 +1,112 @@
+# MediQueue AI on Render: one backend, three separate websites.
+#
+#   mediqueue-ai-api        FastAPI + SQLite      (shared by everything below)
+#   mediqueue-ai-patient    patient web app       (also the Android app's code)
+#   mediqueue-ai-reception  hospital desk console
+#   mediqueue-ai-host       host admin console
+#
+# Deploy: Render dashboard -> New -> Blueprint -> pick this repository.
+#
+# Render normally gives a service https://<name>.onrender.com. If a name is
+# taken it adds a suffix; then update VITE_API_BASE / VITE_*_URL below (or in
+# the dashboard) to the real addresses and redeploy the three sites. CORS
+# already accepts any mediqueue-ai-* address on onrender.com.
+#
+# Free-plan facts worth knowing before a demo:
+# - The API sleeps after 15 idle minutes; the first request then takes ~1 min.
+#   Open the patient site a minute before presenting.
+# - The disk is not kept, so the start command re-seeds fresh simulated data
+#   for today on every start. Tokens booked during a demo vanish on restart.
+
+services:
+  - type: web
+    name: mediqueue-ai-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m app.seed --reset && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: MEDIQUEUE_CORS_ORIGINS
+        value: https://localhost,http://localhost:5173,http://localhost:5174,http://localhost:5175
+      - key: MEDIQUEUE_CORS_ORIGIN_REGEX
+        value: ^https://mediqueue-ai-[a-z0-9-]+\.onrender\.com$
+      - key: MEDIQUEUE_STT_BACKEND
+        value: browser
+      # Demo value, shown on the host sign-in page so judges can get in. The
+      # data is simulated; change it for anything real.
+      - key: MEDIQUEUE_ADMIN_TOKEN
+        value: demo-host-admin-token
+
+  - type: web
+    name: mediqueue-ai-patient
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build:patient
+    staticPublishPath: dist/patient
+    headers:
+      - path: /sw.js
+        name: Cache-Control
+        value: no-cache
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: VITE_API_BASE
+        value: https://mediqueue-ai-api.onrender.com
+      - key: VITE_PATIENT_URL
+        value: https://mediqueue-ai-patient.onrender.com
+      - key: VITE_RECEPTION_URL
+        value: https://mediqueue-ai-reception.onrender.com
+      - key: VITE_HOST_URL
+        value: https://mediqueue-ai-host.onrender.com
+
+  - type: web
+    name: mediqueue-ai-reception
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build:reception
+    staticPublishPath: dist/reception
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: VITE_API_BASE
+        value: https://mediqueue-ai-api.onrender.com
+      - key: VITE_PATIENT_URL
+        value: https://mediqueue-ai-patient.onrender.com
+      - key: VITE_RECEPTION_URL
+        value: https://mediqueue-ai-reception.onrender.com
+      - key: VITE_HOST_URL
+        value: https://mediqueue-ai-host.onrender.com
+
+  - type: web
+    name: mediqueue-ai-host
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build:host
+    staticPublishPath: dist/host
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: VITE_API_BASE
+        value: https://mediqueue-ai-api.onrender.com
+      - key: VITE_PATIENT_URL
+        value: https://mediqueue-ai-patient.onrender.com
+      - key: VITE_RECEPTION_URL
+        value: https://mediqueue-ai-reception.onrender.com
+      - key: VITE_HOST_URL
+        value: https://mediqueue-ai-host.onrender.com

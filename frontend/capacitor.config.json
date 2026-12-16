@@ -1,0 +1,11 @@
+{
+  "appId": "com.mediqueue.patient",
+  "appName": "MediQueue",
+  "webDir": "dist/patient",
+  "android": {
+    "backgroundColor": "#0a524d"
+  },
+  "plugins": {
+    "SplashScreen": { "launchAutoHide": true }
+  }
+}

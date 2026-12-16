@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">MediQueue</string>
+    <string name="title_activity_main">MediQueue</string>
+    <string name="package_name">com.mediqueue.patient</string>
+    <string name="custom_url_scheme">com.mediqueue.patient</string>
+</resources>
