@@ -1,0 +1,6 @@
+# Optional extras for the reception-side crowd counting module.
+# Install only on a reception computer that has a webcam:
+#   pip install -r requirements-crowd.txt
+# Nothing else in MediQueue AI imports these.
+opencv-python>=4.10
+numpy>=1.26

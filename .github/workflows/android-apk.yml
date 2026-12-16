@@ -1,0 +1,84 @@
+# Builds the MediQueue patient Android app (a debug APK) on every push.
+#
+# GitHub's Ubuntu runners already carry the Android SDK, so no one needs
+# Android Studio installed to produce the APK. Download it from the run's
+# "Artifacts" section, or from the "apk-latest" pre-release on main.
+#
+# The APK talks to the backend at the repository variable API_BASE
+# (Settings -> Secrets and variables -> Actions -> Variables), falling back to
+# the Render address in render.yaml. It can also be changed inside the app,
+# on the Account tab.
+
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "frontend/**"
+      - ".github/workflows/android-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      VITE_API_BASE: ${{ vars.API_BASE || 'https://mediqueue-ai-api.onrender.com' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Install web dependencies
+        run: npm ci
+
+      - name: Build the patient web app
+        run: npm run build:patient
+
+      - name: Copy it into the Android project
+        run: npx cap sync android
+
+      - name: Build the APK
+        working-directory: frontend/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/MediQueue-patient.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MediQueue-patient-apk
+          path: MediQueue-patient.apk
+          if-no-files-found: error
+
+      - name: Publish as the apk-latest pre-release
+        if: github.ref == 'refs/heads/main'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete apk-latest --yes --cleanup-tag 2>/dev/null || true
+          gh release create apk-latest MediQueue-patient.apk \
+            --prerelease \
+            --title "MediQueue patient app (latest build)" \
+            --notes "Debug APK built from ${GITHUB_SHA::7}. Talks to ${VITE_API_BASE}. Install by allowing installs from unknown sources."

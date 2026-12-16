@@ -1,0 +1,11 @@
+# Minimum versions, not exact pins: this needs to install cleanly on both
+# Python 3.11 and Python 3.14, and pydantic-core only ships 3.14 wheels from
+# pydantic 2.12 onwards (older versions try to compile Rust from source).
+fastapi>=0.120
+uvicorn[standard]>=0.38
+SQLAlchemy>=2.0.44
+pydantic>=2.12
+python-dotenv>=1.1
+qrcode[pil]>=8.2
+httpx>=0.28
+pytest>=8.4
