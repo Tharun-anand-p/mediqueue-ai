@@ -218,7 +218,8 @@ export default function VoiceSearch({
             <button
               type="button"
               onClick={speech.toggle}
-              disabled={!speech.supported || busy}
+              // Never a dead button: if this browser cannot listen, tapping says so.
+              disabled={busy}
               aria-label={speech.listening ? 'Stop listening' : 'Speak your symptom'}
               className={`relative flex h-20 w-20 items-center justify-center rounded-full transition disabled:cursor-not-allowed disabled:bg-white/30 disabled:text-white ${
                 speech.listening

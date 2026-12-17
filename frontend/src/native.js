@@ -12,7 +12,8 @@
  * the websites never download the plugin code at all.
  */
 export const IS_NATIVE =
-  typeof window !== 'undefined' && Boolean(window.Capacitor?.isNativePlatform?.())
+  typeof window !== 'undefined' &&
+  Boolean(window.Capacitor?.isNativePlatform?.() || window.androidBridge)
 
 /**
  * The device's position. On Android this goes through the native plugin, which
