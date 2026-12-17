@@ -1,17 +1,11 @@
+import { useState } from 'react'
+import Splash from '../../components/Splash.jsx'
 import ReceptionConsole from '../../pages/ReceptionConsole.jsx'
 import { useMeta } from '../../useMeta.js'
-import StaffShell from './StaffShell.jsx'
 
 export default function ReceptionRoot() {
   const { meta, error } = useMeta()
-  return (
-    <StaffShell
-      role="Reception"
-      subtitle="Hospital desk: today's queues, walk-in tokens, doctor availability"
-      meta={meta}
-      metaError={error}
-    >
-      <ReceptionConsole meta={meta} />
-    </StaffShell>
-  )
+  const [booting, setBooting] = useState(true)
+  if (booting) return <Splash subtitle="Reception desk" minMs={1100} onDone={() => setBooting(false)} />
+  return <ReceptionConsole meta={meta} metaError={error} />
 }

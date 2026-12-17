@@ -173,6 +173,13 @@ export const api = {
       body: { hospital_id: hospitalId, pin },
     }),
   receptionDashboard: () => request('/api/reception/dashboard', { role: 'reception' }),
+  /** Desk check-in: a scanned code, or a doctor and token number typed in. */
+  receptionCheckIn: ({ qrCode, doctorId, number }) =>
+    request('/api/reception/check-in', {
+      method: 'POST',
+      body: qrCode ? { qr_code: qrCode } : { doctor_id: doctorId, number },
+      role: 'reception',
+    }),
   setPresence: (online) =>
     request('/api/reception/presence', { method: 'POST', body: { online }, role: 'reception' }),
   dailyAvailability: (availableIds, unavailableIds, note) =>

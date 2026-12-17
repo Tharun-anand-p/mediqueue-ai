@@ -1,24 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api.js'
+import { LANGUAGES } from '../apps/patient/languages.js'
+import { t } from '../apps/patient/strings.js'
 import { useSpeech } from '../useSpeech.js'
-import { Button, ErrorNote, inputClass } from './ui.jsx'
-
-/**
- * The six languages, as a fallback.
- *
- * The real list comes from /api/triage/config, which derives it from the one
- * language table the triage engine uses, so the picker can never offer a
- * language the symptom tables do not cover. This copy only exists so the
- * patient still sees a usable picker if that call fails.
- */
-const FALLBACK_LANGUAGES = [
-  { code: 'en', native_name: 'English', speech_tag: 'en-IN' },
-  { code: 'ta', native_name: 'தமிழ்', speech_tag: 'ta-IN' },
-  { code: 'ml', native_name: 'മലയാളം', speech_tag: 'ml-IN' },
-  { code: 'kn', native_name: 'ಕನ್ನಡ', speech_tag: 'kn-IN' },
-  { code: 'te', native_name: 'తెలుగు', speech_tag: 'te-IN' },
-  { code: 'hi', native_name: 'हिन्दी', speech_tag: 'hi-IN' },
-]
+import { Button, ErrorNote } from './ui.jsx'
 
 const FALLBACK_EXAMPLES = {
   en: 'I have had fever for three days',
@@ -49,12 +34,12 @@ const TAP_TO_SPEAK = {
 }
 
 const LISTENING = {
-  en: 'Listening…',
-  ta: 'கேட்கிறது…',
-  ml: 'കേൾക്കുന്നു…',
-  kn: 'ಕೇಳುತ್ತಿದೆ…',
-  te: 'వింటోంది…',
-  hi: 'सुन रहा है…',
+  en: 'Listening… tap again when done',
+  ta: 'கேட்கிறது… முடிந்ததும் மீண்டும் தட்டவும்',
+  ml: 'കേൾക്കുന്നു… കഴിഞ്ഞാൽ വീണ്ടും ടാപ്പ് ചെയ്യുക',
+  kn: 'ಕೇಳುತ್ತಿದೆ… ಮುಗಿದ ನಂತರ ಮತ್ತೆ ಟ್ಯಾಪ್ ಮಾಡಿ',
+  te: 'వింటోంది… పూర్తయ్యాక మళ్ళీ ట్యాప్ చేయండి',
+  hi: 'सुन रहा है… बोलने के बाद फिर टैप करें',
 }
 
 const FIND_DEPARTMENT = {
@@ -66,6 +51,15 @@ const FIND_DEPARTMENT = {
   hi: 'विभाग खोजें',
 }
 
+const OR_TYPE = {
+  en: 'or type it',
+  ta: 'அல்லது தட்டச்சு செய்யவும்',
+  ml: 'അല്ലെങ്കിൽ ടൈപ്പ് ചെയ്യുക',
+  kn: 'ಅಥವಾ ಟೈಪ್ ಮಾಡಿ',
+  te: 'లేదా టైప్ చేయండి',
+  hi: 'या लिखें',
+}
+
 function text(table, code) {
   return table[code] || table.en
 }
@@ -73,26 +67,44 @@ function text(table, code) {
 function MicIcon({ listening }) {
   if (listening) {
     return (
-      <svg className="h-7 w-7" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-        <rect x="6" y="6" width="12" height="12" rx="2.5" />
+      <svg className="h-8 w-8" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <rect x="6.5" y="6.5" width="11" height="11" rx="2.5" />
       </svg>
     )
   }
   return (
-    <svg className="h-8 w-8" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <svg className="h-10 w-10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
       <path d="M12 14a3 3 0 003-3V5a3 3 0 10-6 0v6a3 3 0 003 3z" />
       <path d="M19 11a1 1 0 10-2 0 5 5 0 01-10 0 1 1 0 10-2 0 7 7 0 006 6.93V21a1 1 0 102 0v-3.07A7 7 0 0019 11z" />
     </svg>
   )
 }
 
+/** Five bars that dance while the microphone is open. */
+function Equaliser() {
+  return (
+    <span className="flex h-5 items-end gap-1" aria-hidden="true">
+      {[0, 1, 2, 3, 4].map((i) => (
+        <span
+          key={i}
+          className="w-1 rounded-full bg-clay-500"
+          style={{
+            height: '100%',
+            animation: `mq-eq 0.9s ease-in-out ${i * 0.12}s infinite alternate`,
+          }}
+        />
+      ))}
+      <style>{'@keyframes mq-eq{from{transform:scaleY(.25)}to{transform:scaleY(1)}}'}</style>
+    </span>
+  )
+}
+
 /**
  * Voice or typed symptom search, in six languages.
  *
- * Speech recognition is reached only through useSpeech, which is the browser
- * half of the swappable speech interface. This component never touches the
- * Web Speech API itself; it receives a best transcript plus the recogniser's
- * runners-up and hands both to the caller.
+ * Speech recognition is reached only through useSpeech, which is the client
+ * half of the swappable speech interface. This component receives a best
+ * transcript plus the recogniser's runners-up and hands both to the caller.
  */
 export default function VoiceSearch({
   onSubmit,
@@ -102,7 +114,6 @@ export default function VoiceSearch({
   onLanguageChange,
 }) {
   const [config, setConfig] = useState(null)
-  // The app may own the language (so its menus follow it); otherwise this does.
   const [ownLanguage, setOwnLanguage] = useState('en')
   const language = chosenLanguage ?? ownLanguage
   function setLanguage(code) {
@@ -110,7 +121,9 @@ export default function VoiceSearch({
     onLanguageChange?.(code)
   }
   const [value, setValue] = useState('')
+  const [typing, setTyping] = useState(false)
   const textareaRef = useRef(null)
+  const local = language !== 'en' ? 'script-indic' : ''
 
   useEffect(() => {
     let cancelled = false
@@ -120,14 +133,14 @@ export default function VoiceSearch({
         if (!cancelled) setConfig(data)
       })
       .catch(() => {
-        /* the fallback list below is enough to keep the patient moving */
+        /* the built-in list is enough to keep the patient moving */
       })
     return () => {
       cancelled = true
     }
   }, [])
 
-  const languages = config?.languages?.length ? config.languages : FALLBACK_LANGUAGES
+  const languages = config?.languages?.length ? config.languages : LANGUAGES
 
   const examples = useMemo(() => {
     const fromConfig = {}
@@ -160,136 +173,135 @@ export default function VoiceSearch({
   }
 
   return (
-    <section className="overflow-hidden rounded-3xl border border-white/10 bg-surface shadow-card">
-      <header className="border-b border-ink-100 px-5 py-4 sm:px-6">
-        <h2 className="text-lg font-semibold tracking-tight text-ink-900">
-          What is troubling you?
+    <section className="mq-rise overflow-hidden rounded-[1.75rem] border border-ink-100 bg-white shadow-lift">
+      {/* ---- language ------------------------------------------------- */}
+      <div className="no-scrollbar flex gap-1.5 overflow-x-auto border-b border-ink-100 px-4 py-3" role="group" aria-label="Language">
+        {languages.map((option) => {
+          const selected = option.code === language
+          return (
+            <button
+              key={option.code}
+              type="button"
+              lang={option.code}
+              onClick={() => setLanguage(option.code)}
+              aria-pressed={selected}
+              className={`shrink-0 rounded-full px-3.5 py-1.5 text-sm font-bold transition active:scale-95 ${
+                selected
+                  ? 'bg-ink-900 text-white'
+                  : 'bg-ink-50 text-ink-600 hover:bg-ink-100 hover:text-ink-900'
+              }`}
+            >
+              {option.native_name}
+            </button>
+          )
+        })}
+      </div>
+
+      <div className="px-5 pb-5 pt-6 sm:px-7">
+        <h2 lang={language} className={`text-center text-xl font-extrabold tracking-tight text-ink-900 ${local}`}>
+          {t('troubleTitle', language)}
         </h2>
-        <p className="mt-1 text-sm leading-relaxed text-ink-500">
-          <span lang={language} className={language === 'en' ? '' : 'script-indic'}>
-            {text(PROMPTS, language)}
-          </span>{' '}
-          MediQueue AI finds the right department — it does not diagnose anything.
+        <p lang={language} className={`mx-auto mt-1 max-w-sm text-center text-sm text-ink-500 ${local}`}>
+          {text(PROMPTS, language)}
         </p>
-      </header>
 
-      <div className="space-y-5 px-5 py-5 sm:px-6">
-        {/* ---- language ---------------------------------------------- */}
-        <div>
-          <span className="mb-2 block text-xs font-semibold uppercase tracking-wider text-ink-500">
-            Language
-          </span>
-          <div
-            className="grid grid-cols-3 gap-1.5 rounded-2xl bg-ink-100 p-1.5"
-            role="group"
-            aria-label="Language"
-          >
-            {languages.map((option) => {
-              const selected = option.code === language
-              return (
-                <button
-                  key={option.code}
-                  type="button"
-                  lang={option.code}
-                  onClick={() => setLanguage(option.code)}
-                  aria-pressed={selected}
-                  className={`rounded-xl px-2 py-2 text-sm font-semibold transition ${
-                    selected
-                      ? 'bg-white text-brand-800 shadow-card'
-                      : 'text-ink-600 hover:bg-white/10 hover:text-ink-900'
-                  }`}
-                >
-                  {option.native_name}
-                </button>
-              )
-            })}
-          </div>
-        </div>
-
-        {/* ---- microphone -------------------------------------------- */}
-        <div className="flex flex-col items-center gap-3 rounded-2xl border border-ink-100 bg-ink-50 px-4 py-7">
+        {/* ---- microphone --------------------------------------------- */}
+        <div className="mt-7 flex flex-col items-center">
           <div className="relative">
             {speech.listening ? (
-              <span
-                className="mq-ripple absolute inset-0 rounded-full bg-white/45"
-                aria-hidden="true"
-              />
-            ) : null}
+              <>
+                <span className="mq-ripple absolute inset-0 rounded-full bg-clay-400/40" aria-hidden="true" />
+                <span className="mq-ripple-late absolute inset-0 rounded-full bg-clay-400/30" aria-hidden="true" />
+              </>
+            ) : (
+              <span className="absolute -inset-3 rounded-full bg-brand-100/70" aria-hidden="true" />
+            )}
             <button
               type="button"
               onClick={speech.toggle}
-              // Never a dead button: if this browser cannot listen, tapping says so.
               disabled={busy}
               aria-label={speech.listening ? 'Stop listening' : 'Speak your symptom'}
-              className={`relative flex h-20 w-20 items-center justify-center rounded-full transition disabled:cursor-not-allowed disabled:bg-white/30 disabled:text-white ${
+              className={`relative flex h-24 w-24 items-center justify-center rounded-full text-white transition duration-200 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 ${
                 speech.listening
-                  ? 'bg-clay-600 text-white shadow-lift'
-                  : 'bg-white text-brand-700 shadow-lift hover:bg-brand-50 active:scale-95'
+                  ? 'bg-clay-600 shadow-[0_14px_34px_-8px_rgb(212_34_64/0.7)]'
+                  : 'mq-gradient shadow-glow hover:scale-105'
               }`}
             >
               <MicIcon listening={speech.listening} />
             </button>
           </div>
 
-          <p
-            className="min-h-[1.5rem] max-w-md text-center text-sm font-medium text-ink-700"
-            aria-live="polite"
-            lang={language}
-          >
-            {speech.listening
-              ? speech.interim || text(LISTENING, language)
-              : speech.supported
-                ? text(TAP_TO_SPEAK, language)
-                : 'Voice input is not available in this browser'}
-          </p>
+          <div className="mt-5 flex min-h-[1.75rem] items-center gap-2" aria-live="polite">
+            {speech.listening ? <Equaliser /> : null}
+            <p lang={language} className={`text-center text-sm font-bold ${speech.listening ? 'text-clay-700' : 'text-ink-700'} ${local}`}>
+              {speech.listening
+                ? speech.interim || text(LISTENING, language)
+                : speech.supported
+                  ? text(TAP_TO_SPEAK, language)
+                  : 'Voice input is not available here — type below'}
+            </p>
+          </div>
 
           {speechInfo ? (
-            <p className="text-center text-xs text-ink-400">
-              Recognised by <span className="font-mono">{speechInfo.engine}</span>
-              {speechInfo.on_device
-                ? ' · audio stays on your device'
-                : ' · audio sent to the cloud'}
+            <p className="mt-1 text-center text-[11px] text-ink-400">
+              {speechInfo.on_device ? 'Audio stays on your device' : 'Speech recognised in the cloud'}
             </p>
           ) : null}
         </div>
 
-        <ErrorNote error={speech.error} onDismiss={speech.clearError} />
+        <div className="mt-4">
+          <ErrorNote error={speech.error} onDismiss={speech.clearError} />
+        </div>
 
-        {/* ---- typed ------------------------------------------------- */}
-        <form onSubmit={handleSubmit} className="space-y-3">
-          <label
-            htmlFor="symptom"
-            className="block text-xs font-semibold uppercase tracking-wider text-ink-500"
+        {/* ---- typed ---------------------------------------------------- */}
+        <div className="mt-5 flex items-center gap-3 text-xs font-semibold uppercase tracking-wider text-ink-400">
+          <span className="h-px flex-1 bg-ink-100" />
+          <span lang={language} className={local}>{text(OR_TYPE, language)}</span>
+          <span className="h-px flex-1 bg-ink-100" />
+        </div>
+
+        <form onSubmit={handleSubmit} className="mt-4 space-y-3">
+          <div
+            className={`rounded-2xl bg-ink-50 ring-1 ring-inset transition ${
+              typing ? 'bg-white ring-2 ring-brand-500' : 'ring-ink-200'
+            }`}
           >
-            Or type it
-          </label>
-          <textarea
-            id="symptom"
-            ref={textareaRef}
-            value={value}
-            lang={language}
-            onChange={(event) => setValue(event.target.value)}
-            rows={3}
-            placeholder={example}
-            className={`${inputClass} resize-none ${language === 'en' ? '' : 'script-indic'}`}
-          />
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
+            <label htmlFor="symptom" className="sr-only">
+              Describe your symptom
+            </label>
+            <textarea
+              id="symptom"
+              ref={textareaRef}
+              value={value}
               lang={language}
-              onClick={() => {
-                setValue(example)
-                textareaRef.current?.focus()
-              }}
-              className="rounded-full border border-white/25 bg-white/5 px-3 py-1.5 text-xs font-medium text-ink-600 transition hover:border-white/60 hover:text-white"
-            >
-              “{example}”
-            </button>
+              onFocus={() => setTyping(true)}
+              onBlur={() => setTyping(false)}
+              onChange={(event) => setValue(event.target.value)}
+              rows={2}
+              placeholder={example}
+              className={`block w-full resize-none rounded-2xl border-0 bg-transparent px-4 pt-3 text-base text-ink-900 outline-none placeholder:text-ink-400 ${local}`}
+            />
+            <div className="flex items-center justify-between gap-2 px-3 pb-2.5">
+              <button
+                type="button"
+                lang={language}
+                onClick={() => {
+                  setValue(example)
+                  textareaRef.current?.focus()
+                }}
+                className="min-w-0 truncate rounded-full bg-white px-3 py-1 text-xs font-semibold text-brand-700 ring-1 ring-inset ring-brand-100 transition hover:bg-brand-50"
+              >
+                Try: “{example}”
+              </button>
+            </div>
           </div>
-          <Button type="submit" disabled={busy || !value.trim()} className="w-full">
-            <span lang={language}>
-              {busy ? 'Checking…' : text(FIND_DEPARTMENT, language)}
+          <Button type="submit" size="lg" disabled={busy || !value.trim()} className="w-full">
+            <span lang={language} className={local}>
+              {busy ? '…' : text(FIND_DEPARTMENT, language)}
             </span>
+            <svg className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+              <path fillRule="evenodd" d="M9 3.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM2 9a7 7 0 1112.45 4.39l3.08 3.08a.75.75 0 11-1.06 1.06l-3.08-3.08A7 7 0 012 9z" clipRule="evenodd" />
+            </svg>
           </Button>
         </form>
       </div>

@@ -57,6 +57,18 @@ class CheckInRequest(BaseModel):
     qr_code: str = Field(min_length=4, max_length=64)
 
 
+class ReceptionCheckIn(BaseModel):
+    """What the desk scanned or typed.
+
+    Either the QR code text (camera, or a USB scanner typing it in), or - when
+    a phone screen will not scan - the doctor and the token number.
+    """
+
+    qr_code: str | None = Field(default=None, min_length=4, max_length=64)
+    doctor_id: int | None = None
+    number: int | None = Field(default=None, ge=1)
+
+
 class CancelRequest(BaseModel):
     reason: str = Field(default="PATIENT_ADVANCE_CANCEL", max_length=30)
 

@@ -72,7 +72,29 @@ used them as practice notes, not evidence.
   still blocks booking on a danger sign, but a patient who already knows it is
   an emergency should not have to describe it first.
 
-## 5. What we did not find
+## 5. How this shaped the look (December redesign)
+
+We looked at the apps our users already have on their phones and borrowed what
+they already know, rather than inventing new patterns:
+
+- **Google Pay / PhonePe:** language chosen on the very first screen, in its own
+  script, with large tiles; sign-in by mobile number and OTP with a `+91`
+  prefix; few words, big touch targets.
+- **Apollo 24|7 / Practo:** a coloured header with a greeting and the first card
+  overlapping it; white cards on a pale page; blue as the trust colour of
+  health and payments.
+- **Uber / Swiggy:** the token as a **live tracker** — Booked → Checked in →
+  Your turn → Seen — with a progress bar and "N ahead · about M min".
+- **Airline boarding passes:** the token as a ticket with a perforation, the
+  number large on the stub and the QR code on the white half, so it is the
+  thing reception expects to scan.
+- **Reception desks:** handheld scanners act as keyboards, so the console
+  accepts a scan at any moment without a click, and confirms with a sound.
+
+Colour: royal blue for actions, mint for good news, rose red only for
+emergencies and refusals, navy text. Contrast was kept at WCAG AA for body text.
+
+## 6. What we did not find
 
 We found no study testing a **voice-first health app with elderly, low-literacy
 patients in India**. The closest are Medhi et al. (low literacy, India) and

@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, BUILT_IN_API_BASE, api, getApiBase, getToken, setApiBase, setToken } from '../api.js'
+import { INDIC, LANGUAGES } from '../apps/patient/languages.js'
 import PatientShell from '../apps/patient/PatientShell.jsx'
+import SignInForm from '../apps/patient/SignInForm.jsx'
+import Welcome from '../apps/patient/Welcome.jsx'
 import { initialLanguage, saveLanguage, t } from '../apps/patient/strings.js'
 import { IS_NATIVE, getPosition } from '../native.js'
+import { voiceDiagnostics } from '../useNativeSpeech.js'
 import EmergencyBlock from '../components/EmergencyBlock.jsx'
 import FairUseCard from '../components/FairUseCard.jsx'
 import HospitalResults from '../components/HospitalResults.jsx'
+import Splash from '../components/Splash.jsx'
 import TokenCard from '../components/TokenCard.jsx'
 import VoiceSearch from '../components/VoiceSearch.jsx'
 import {
@@ -16,166 +21,32 @@ import {
   ErrorNote,
   Field,
   Spinner,
+  SuccessNote,
+  formatMinutes,
   inputClass,
 } from '../components/ui.jsx'
 
-/** Chennai city centre: the fallback when the browser will not give a location. */
-const FALLBACK_LOCATION = { latitude: 13.0827, longitude: 80.2707, label: 'Chennai (city centre)' }
+/** Chennai city centre: the fallback when the phone will not give a location. */
+const FALLBACK_LOCATION = { latitude: 13.0827, longitude: 80.2707, label: 'Chennai city centre' }
 
 const DISTANCE_CHOICES = [
   { value: '', label: 'Any distance' },
-  { value: '5', label: 'Within 5 km' },
-  { value: '10', label: 'Within 10 km' },
-  { value: '20', label: 'Within 20 km' },
+  { value: '5', label: '5 km' },
+  { value: '10', label: '10 km' },
+  { value: '20', label: '20 km' },
 ]
 
 const KIND_CHOICES = [
-  { value: '', label: 'All hospitals' },
+  { value: '', label: 'All' },
   { value: 'GOVERNMENT', label: 'Government' },
   { value: 'PRIVATE', label: 'Private' },
 ]
 
-function SignIn({ onSignedIn, demoPhones, title = 'Sign in to book a token' }) {
-  const [phone, setPhone] = useState('')
-  const [name, setName] = useState('')
-  const [otp, setOtp] = useState('')
-  const [stage, setStage] = useState('phone')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(null)
-  const [demoOtp, setDemoOtp] = useState(null)
-
-  async function requestOtp(event) {
-    event.preventDefault()
-    setBusy(true)
-    setError(null)
-    try {
-      const response = await api.requestOtp(phone.trim(), name.trim() || null)
-      setDemoOtp(response.demo_otp)
-      setOtp(response.demo_otp ?? '')
-      setStage('otp')
-    } catch (err) {
-      setError(err)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function verify(event) {
-    event.preventDefault()
-    setBusy(true)
-    setError(null)
-    try {
-      const response = await api.verifyOtp(phone.trim(), otp.trim(), name.trim() || null)
-      setToken('patient', response.token)
-      onSignedIn(response.patient)
-    } catch (err) {
-      setError(err)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <div>
-      <h2 className="text-lg font-bold text-slate-900">{title}</h2>
-      <p className="mt-1 text-sm text-slate-600">
-        A verified phone number lets you hold one active token. Searching needs no sign-in.
-      </p>
-
-      {stage === 'phone' ? (
-        <form onSubmit={requestOtp} className="mt-5 space-y-4">
-          <Field label="Phone number" htmlFor="phone">
-            <input
-              id="phone"
-              value={phone}
-              onChange={(event) => setPhone(event.target.value)}
-              inputMode="tel"
-              autoComplete="tel"
-              placeholder="9876500001"
-              className={inputClass}
-              required
-              minLength={10}
-            />
-          </Field>
-          <Field label="Your name" htmlFor="name" hint="Only needed the first time.">
-            <input
-              id="name"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              autoComplete="name"
-              placeholder="Meena Rajendran"
-              className={inputClass}
-            />
-          </Field>
-          <ErrorNote error={error} onDismiss={() => setError(null)} />
-          <Button type="submit" disabled={busy || phone.trim().length < 10} className="w-full">
-            {busy ? 'Sending…' : 'Send verification code'}
-          </Button>
-        </form>
-      ) : (
-        <form onSubmit={verify} className="mt-5 space-y-4">
-          <Field
-            label="Verification code"
-            htmlFor="otp"
-            hint={
-              demoOtp
-                ? `Prototype only: no SMS is sent, so the code is ${demoOtp}.`
-                : undefined
-            }
-          >
-            <input
-              id="otp"
-              value={otp}
-              onChange={(event) => setOtp(event.target.value)}
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              className={`${inputClass} tracking-[0.3em]`}
-              required
-            />
-          </Field>
-          <ErrorNote error={error} onDismiss={() => setError(null)} />
-          <Button type="submit" disabled={busy} className="w-full">
-            {busy ? 'Verifying…' : 'Verify and continue'}
-          </Button>
-          <Button variant="ghost" onClick={() => setStage('phone')} className="w-full">
-            Use a different number
-          </Button>
-        </form>
-      )}
-
-      {demoPhones?.length ? (
-        <div className="mt-6 rounded-xl bg-slate-50 p-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-            Demo accounts
-          </p>
-          <ul className="mt-2 space-y-1.5">
-            {demoPhones.map((entry) => (
-              <li key={entry.phone}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPhone(entry.phone)
-                    setName(entry.name)
-                    setStage('phone')
-                  }}
-                  className="text-left text-sm text-brand-100 hover:underline"
-                >
-                  <span className="font-mono">{entry.phone}</span> — {entry.name}
-                  <span className="block text-xs text-slate-500">{entry.note}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-    </div>
-  )
-}
-
 function Steps({ step, language }) {
   const items = [t('stepTell', language), t('stepChoose', language), t('stepToken', language)]
+  const indic = INDIC.has(language) ? 'script-indic' : ''
   return (
-    <ol className="flex items-center gap-2" aria-label="Progress">
+    <ol className="flex items-center gap-2 rounded-2xl bg-white px-3 py-2.5 shadow-card ring-1 ring-ink-100" aria-label="Progress">
       {items.map((label, index) => {
         const n = index + 1
         const done = n < step
@@ -183,25 +54,25 @@ function Steps({ step, language }) {
         return (
           <li key={label} className="flex min-w-0 flex-1 items-center gap-2">
             <span
-              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-extrabold ${
                 current
-                  ? 'bg-white text-brand-800'
+                  ? 'mq-gradient text-white'
                   : done
-                    ? 'bg-white/30 text-white'
-                    : 'text-ink-400 ring-1 ring-inset ring-white/25'
+                    ? 'bg-mint-100 text-mint-700'
+                    : 'bg-ink-100 text-ink-400'
               }`}
               aria-current={current ? 'step' : undefined}
             >
               {done ? '✓' : n}
             </span>
             <span
-              className={`truncate text-xs font-semibold ${
-                current ? 'text-white' : 'hidden text-ink-400 sm:inline'
+              className={`truncate text-xs font-bold ${indic} ${
+                current ? 'text-ink-900' : 'hidden text-ink-400 sm:inline'
               }`}
             >
               {label}
             </span>
-            {n < items.length ? <span className="h-px min-w-3 flex-1 bg-white/20" /> : null}
+            {n < items.length ? <span className="h-0.5 min-w-3 flex-1 rounded-full bg-ink-100" /> : null}
           </li>
         )
       })}
@@ -224,13 +95,13 @@ function Sheet({ open, onClose, children }) {
         type="button"
         aria-label="Close"
         onClick={onClose}
-        className="absolute inset-0 bg-deep/70 backdrop-blur-sm"
+        className="mq-fade absolute inset-0 bg-ink-900/50 backdrop-blur-sm"
       />
       <div
-        className="mq-rise relative max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-white/10 bg-surface px-5 pb-6 pt-3 shadow-lift sm:rounded-3xl"
+        className="mq-sheet relative max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-[2rem] bg-white px-6 pb-6 pt-3 shadow-lift sm:rounded-[2rem]"
         style={{ paddingBottom: 'calc(1.5rem + env(safe-area-inset-bottom))' }}
       >
-        <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-white/30 sm:hidden" />
+        <div className="mx-auto mb-5 h-1.5 w-12 rounded-full bg-ink-200" />
         {children}
       </div>
     </div>
@@ -274,15 +145,76 @@ function ServerSetting() {
           />
         </Field>
         <div className="flex items-center gap-3">
-          <Button type="submit" variant="secondary">Save and test</Button>
-          {status ? <span className="text-xs text-slate-500">{status}</span> : null}
+          <Button type="submit" variant="secondary" size="sm">
+            Save and test
+          </Button>
+          {status ? <span className="text-xs text-ink-500">{status}</span> : null}
         </div>
       </form>
     </Card>
   )
 }
 
+/** Android app only: what this phone's speech service can do. */
+function VoiceCheck({ language }) {
+  const [report, setReport] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const tag = LANGUAGES.find((l) => l.code === language)?.speech_tag || 'en-IN'
+
+  async function run() {
+    setBusy(true)
+    setReport(null)
+    try {
+      setReport(await voiceDiagnostics(tag))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Card className="px-5 py-4">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <p className="text-sm font-extrabold text-ink-900">Voice check</p>
+          <p className="text-xs text-ink-500">If the mic does not work, run this and share a screenshot.</p>
+        </div>
+        <Button size="sm" variant="soft" onClick={run} disabled={busy}>
+          {busy ? 'Checking…' : 'Run'}
+        </Button>
+      </div>
+      {report ? (
+        <ul className="mt-3 divide-y divide-ink-100 rounded-2xl bg-ink-50 px-3">
+          {report.map((row) => (
+            <li key={row.label} className="flex items-start gap-2 py-2 text-xs">
+              <span className={`mt-0.5 h-2 w-2 shrink-0 rounded-full ${row.ok ? 'bg-mint-500' : 'bg-clay-500'}`} />
+              <span className="w-36 shrink-0 font-bold text-ink-700">{row.label}</span>
+              <span className="min-w-0 break-words text-ink-600">{row.value}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </Card>
+  )
+}
+
+function Chip({ selected, onClick, children }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={selected}
+      className={`shrink-0 rounded-full px-3.5 py-2 text-xs font-bold transition active:scale-95 ${
+        selected ? 'bg-ink-900 text-white' : 'bg-white text-ink-600 ring-1 ring-inset ring-ink-200 hover:bg-ink-50'
+      }`}
+    >
+      {children}
+    </button>
+  )
+}
+
 export default function PatientApp({ meta }) {
+  const [booting, setBooting] = useState(true)
+  const [guest, setGuest] = useState(false)
   const [tab, setTab] = useState('find')
   const [language, setLanguage] = useState(initialLanguage)
 
@@ -312,6 +244,7 @@ export default function PatientApp({ meta }) {
   const [notifications, setNotifications] = useState([])
 
   const resultsRef = useRef(null)
+  const indic = INDIC.has(language) ? 'script-indic' : ''
 
   function chooseLanguage(code) {
     setLanguage(code)
@@ -385,12 +318,12 @@ export default function PatientApp({ meta }) {
     try {
       const position = await getPosition()
       setLocation(position)
-      setLocationLabel('Your current location')
+      setLocationLabel('Your location')
       if (triageResult && !triageResult.blocked) runSearch(departmentOverride, { location: position })
     } catch {
       setLocation(FALLBACK_LOCATION)
       setLocationLabel(FALLBACK_LOCATION.label)
-      setError('Location was not shared, so results are ranked from Chennai city centre instead.')
+      setError('Location was not shared, so hospitals are ranked from Chennai city centre instead.')
     }
   }
 
@@ -479,8 +412,8 @@ export default function PatientApp({ meta }) {
   }
 
   function handleBook(row) {
-    // Sign-in is asked for at the moment it is needed, not up front: searching
-    // a hospital should never be gated behind a phone number.
+    // A guest is asked to sign in at the moment it is needed, then the
+    // booking they tapped goes through without tapping again.
     if (!patient) {
       setPendingRow(row)
       return
@@ -490,6 +423,7 @@ export default function PatientApp({ meta }) {
 
   async function handleSignedIn() {
     const me = await loadMe()
+    setGuest(false)
     const row = pendingRow
     setPendingRow(null)
     if (row && me?.patient) {
@@ -523,6 +457,24 @@ export default function PatientApp({ meta }) {
     setPatient(null)
     setActiveToken(null)
     setNotifications([])
+    setGuest(false)
+    setTab('find')
+  }
+
+  // --- launch: splash, then sign-in or the app ------------------------------
+
+  if (booting) return <Splash ready={!loadingMe} onDone={() => setBooting(false)} />
+
+  if (!patient && !guest) {
+    return (
+      <Welcome
+        language={language}
+        onLanguage={chooseLanguage}
+        onSignedIn={handleSignedIn}
+        onBrowse={() => setGuest(true)}
+        demoPhones={meta?.demo?.patient_phones}
+      />
+    )
   }
 
   // --- render -------------------------------------------------------------
@@ -530,51 +482,59 @@ export default function PatientApp({ meta }) {
   const unread = notifications.filter((n) => !n.read)
   const hasOpenToken = Boolean(activeToken?.is_open)
   const step = hasOpenToken ? 3 : results || triageResult ? 2 : 1
+  const firstName = patient?.name?.split(' ')[0]
 
   const flash = (
     <>
-      {notice ? (
-        <div className="mq-rise rounded-2xl bg-emerald-50 px-4 py-3 text-sm text-emerald-900 ring-1 ring-inset ring-emerald-200">
-          {notice}
-        </div>
-      ) : null}
+      <SuccessNote onDismiss={() => setNotice(null)}>{notice}</SuccessNote>
       <ErrorNote error={error} onDismiss={() => setError(null)} />
     </>
   )
 
+  let hero = null
   let content
-  if (loadingMe) {
-    content = (
-      <div className="py-16">
-        <Spinner label="Opening your account" />
+
+  if (tab === 'find') {
+    hero = (
+      <div className="mq-rise">
+        <p className={`text-sm font-semibold text-white/70 ${indic}`}>
+          {t('hello', language)}, {firstName || t('guest', language)}
+        </p>
+        <h1 className={`mt-0.5 text-2xl font-extrabold tracking-tight ${indic}`}>
+          {t('homeTitle', language)}
+        </h1>
       </div>
     )
-  } else if (tab === 'find') {
     content = (
-      <div className="space-y-5">
-        <Steps step={step} language={language} />
-
+      <div className="space-y-4">
         {hasOpenToken ? (
           <button
             type="button"
             onClick={() => goTo('token')}
-            className="flex w-full items-center justify-between gap-3 rounded-2xl bg-white px-4 py-3.5 text-left text-brand-800 shadow-card transition hover:bg-brand-50"
+            className="mq-rise flex w-full items-center gap-4 rounded-3xl bg-white p-4 text-left shadow-lift ring-1 ring-ink-100 transition hover:ring-brand-200"
           >
-            <span>
-              <span className="block text-xs font-semibold uppercase tracking-wider text-brand-600">
-                {t('tabToken', language)}
+            <span className="mq-gradient flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-2xl text-white">
+              <span className="text-[9px] font-bold uppercase tracking-wider text-white/70">Token</span>
+              <span className="tabular text-xl font-extrabold leading-none">{activeToken.number}</span>
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className={`flex items-center gap-1.5 text-xs font-bold text-mint-700 ${indic}`}>
+                <span className="mq-pulse h-1.5 w-1.5 rounded-full bg-mint-500" />
+                {t('liveToken', language)}
               </span>
-              <span className="block text-base font-bold">
-                #{activeToken.number} · {activeToken.hospital.name}
+              <span className="block truncate text-sm font-extrabold text-ink-900">
+                {activeToken.hospital.name}
+              </span>
+              <span className="block text-xs text-ink-500">
+                <span className="tabular font-bold text-ink-800">{activeToken.tokens_ahead}</span>{' '}
+                {t('ahead', language)} · ~{formatMinutes(activeToken.estimated_wait_minutes)}
               </span>
             </span>
-            <span className="tabular shrink-0 text-sm font-semibold">
-              {activeToken.tokens_ahead} ahead →
-            </span>
+            <svg className="h-5 w-5 shrink-0 text-ink-300" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+              <path fillRule="evenodd" d="M7.2 14.8a.75.75 0 010-1.06L10.94 10 7.2 6.26a.75.75 0 111.06-1.06l4.27 4.27a.75.75 0 010 1.06L8.26 14.8a.75.75 0 01-1.06 0z" clipRule="evenodd" />
+            </svg>
           </button>
         ) : null}
-
-        {flash}
 
         {!triageResult && !results ? (
           <VoiceSearch
@@ -584,28 +544,33 @@ export default function PatientApp({ meta }) {
             language={language}
             onLanguageChange={chooseLanguage}
           />
-        ) : null}
+        ) : (
+          <Steps step={step} language={language} />
+        )}
+
+        {flash}
 
         {triageBusy ? (
-          <div className="py-6">
+          <Card className="py-10">
             <Spinner label="Understanding what you said" />
-          </div>
+          </Card>
         ) : null}
 
-        {triageResult?.blocked ? (
-          <EmergencyBlock result={triageResult} onReset={startOver} />
-        ) : null}
+        {triageResult?.blocked ? <EmergencyBlock result={triageResult} onReset={startOver} /> : null}
 
         {triageResult && !triageResult.blocked ? (
-          <Card className="mq-rise px-5 py-4">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  Suggested department
-                </p>
+          <Card className="mq-rise overflow-hidden">
+            <div className="flex items-start gap-4 px-5 pb-4 pt-5">
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-brand-50 text-brand-600">
+                <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M3 21h18M5 21V7l7-4 7 4v14M10 9h4M12 7v4M9 21v-5h6v5" />
+                </svg>
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-bold uppercase tracking-wider text-ink-400">Go to</p>
                 <p
                   lang={triageResult.language}
-                  className={`mt-0.5 text-2xl font-bold text-white ${
+                  className={`text-2xl font-extrabold leading-tight tracking-tight text-ink-900 ${
                     triageResult.language && triageResult.language !== 'en' ? 'script-indic' : ''
                   }`}
                 >
@@ -613,135 +578,108 @@ export default function PatientApp({ meta }) {
                 </p>
                 {triageResult.department_name_local &&
                 triageResult.department_name_local !== triageResult.department_name ? (
-                  <p className="text-sm text-slate-500">{triageResult.department_name}</p>
+                  <p className="text-sm font-medium text-ink-500">{triageResult.department_name}</p>
                 ) : null}
               </div>
-              <Badge tone={triageResult.confidence === 'high' ? 'green' : 'slate'}>
-                {triageResult.confidence === 'fallback'
-                  ? 'best guess'
-                  : `${triageResult.confidence} confidence`}
+              <Badge tone={triageResult.confidence === 'high' ? 'green' : 'slate'} className="shrink-0">
+                {triageResult.confidence === 'fallback' ? 'best guess' : triageResult.confidence}
               </Badge>
             </div>
 
             {triageResult.transcript ? (
-              <p
-                lang={triageResult.language}
-                className="mt-3 rounded-xl bg-slate-50 px-3.5 py-2.5 text-sm text-slate-700"
-              >
-                “{triageResult.transcript}”
-              </p>
+              <div className="px-5">
+                <p
+                  lang={triageResult.language}
+                  className="rounded-2xl rounded-tl-md bg-ink-50 px-4 py-2.5 text-sm text-ink-700"
+                >
+                  “{triageResult.transcript}”
+                </p>
+              </div>
             ) : null}
 
             {triageResult.alternatives?.length ? (
-              <div className="mt-3">
-                <p className="text-xs text-slate-500">Not right? Try:</p>
-                <div className="mt-1.5 flex flex-wrap gap-2">
+              <div className="px-5 pt-4">
+                <p className="text-xs font-semibold text-ink-500">Not right? Try:</p>
+                <div className="mt-2 flex flex-wrap gap-2">
                   {triageResult.alternatives.map((alt) => (
-                    <button
+                    <Chip
                       key={alt.department}
-                      type="button"
+                      selected={departmentOverride === alt.department}
                       onClick={() => changeFilter({ department: alt.department })}
-                      className={`rounded-full px-3 py-1.5 text-xs font-semibold ring-1 ring-inset transition ${
-                        departmentOverride === alt.department
-                          ? 'bg-white text-brand-800 ring-white'
-                          : 'text-white ring-white/30 hover:bg-white/10'
-                      }`}
                     >
                       {alt.department_name}
-                    </button>
+                    </Chip>
                   ))}
                 </div>
               </div>
             ) : null}
 
-            <p lang={triageResult.language} className="mt-3 text-xs leading-relaxed text-slate-500">
+            <p lang={triageResult.language} className="px-5 pt-4 text-xs leading-relaxed text-ink-400">
               {triageResult.disclaimer}
             </p>
 
-            <div className="mt-3 flex justify-end">
-              <Button variant="ghost" onClick={startOver}>
-                ← Say it again
-              </Button>
+            <div className="mt-4 flex border-t border-ink-100">
+              <button
+                type="button"
+                onClick={startOver}
+                className="flex flex-1 items-center justify-center gap-2 py-3.5 text-sm font-bold text-brand-600 transition hover:bg-brand-50"
+              >
+                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M12 14a3 3 0 003-3V5a3 3 0 10-6 0v6a3 3 0 003 3zm7-3a1 1 0 10-2 0 5 5 0 01-10 0 1 1 0 10-2 0 7 7 0 006 6.93V21a1 1 0 102 0v-3.07A7 7 0 0019 11z" />
+                </svg>
+                Say it again
+              </button>
             </div>
           </Card>
         ) : null}
 
         {triageResult && !triageResult.blocked ? (
-          <details className="group rounded-3xl border border-white/10 bg-surface shadow-card">
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-3.5 text-sm font-semibold text-white">
-              <span>
-                Filters
-                <span className="ml-2 font-normal text-slate-500">
-                  {[
-                    departments.find((d) => d.code === departmentOverride)?.name || 'Any department',
-                    DISTANCE_CHOICES.find((c) => c.value === maxDistance)?.label,
-                    KIND_CHOICES.find((c) => c.value === kind)?.label,
-                  ].join(' · ')}
-                </span>
-              </span>
-              <span className="transition group-open:rotate-180" aria-hidden="true">⌄</span>
-            </summary>
-            <div className="space-y-3 border-t border-white/10 px-5 py-4">
-              <div className="grid gap-3 sm:grid-cols-3">
-                <Field label="Department" htmlFor="department">
-                  <select
-                    id="department"
-                    value={departmentOverride}
-                    onChange={(event) => changeFilter({ department: event.target.value })}
-                    className={inputClass}
-                  >
-                    <option value="">Any department</option>
-                    {departments.map((d) => (
-                      <option key={d.code} value={d.code}>
-                        {d.name}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-                <Field label="Distance" htmlFor="distance">
-                  <select
-                    id="distance"
-                    value={maxDistance}
-                    onChange={(event) => changeFilter({ maxDistance: event.target.value })}
-                    className={inputClass}
-                  >
-                    {DISTANCE_CHOICES.map((c) => (
-                      <option key={c.value} value={c.value}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-                <Field label="Type" htmlFor="kind">
-                  <select
-                    id="kind"
-                    value={kind}
-                    onChange={(event) => changeFilter({ kind: event.target.value })}
-                    className={inputClass}
-                  >
-                    {KIND_CHOICES.map((c) => (
-                      <option key={c.value} value={c.value}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-              </div>
-              <div className="flex flex-wrap items-center gap-3">
-                <Button variant="secondary" onClick={useMyLocation}>
-                  Use my location
-                </Button>
-                <span className="text-xs text-slate-500">From: {locationLabel}</span>
-              </div>
+          <div className="space-y-2.5">
+            <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
+              <button
+                type="button"
+                onClick={useMyLocation}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-brand-600 px-3.5 py-2 text-xs font-bold text-white shadow-glow transition active:scale-95"
+              >
+                <svg className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                  <path fillRule="evenodd" d="M10 18s-6-5.3-6-9.8a6 6 0 1112 0C16 12.7 10 18 10 18zm0-7.5a2.2 2.2 0 100-4.4 2.2 2.2 0 000 4.4z" clipRule="evenodd" />
+                </svg>
+                {locationLabel}
+              </button>
+              {DISTANCE_CHOICES.map((c) => (
+                <Chip key={c.value || 'any'} selected={maxDistance === c.value} onClick={() => changeFilter({ maxDistance: c.value })}>
+                  {c.label}
+                </Chip>
+              ))}
+              <span className="w-px shrink-0 bg-ink-200" />
+              {KIND_CHOICES.map((c) => (
+                <Chip key={c.value || 'all'} selected={kind === c.value} onClick={() => changeFilter({ kind: c.value })}>
+                  {c.label}
+                </Chip>
+              ))}
             </div>
-          </details>
+            <label className="sr-only" htmlFor="department">Department</label>
+            <select
+              id="department"
+              value={departmentOverride}
+              onChange={(event) => changeFilter({ department: event.target.value })}
+              className={`${inputClass} bg-white py-2.5 text-sm font-semibold`}
+            >
+              <option value="">Any department</option>
+              {departments.map((d) => (
+                <option key={d.code} value={d.code}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          </div>
         ) : null}
 
-        <div ref={resultsRef} className="scroll-mt-24">
+        <div ref={resultsRef} className="scroll-mt-4">
           {searchBusy ? (
-            <div className="py-10">
+            <Card className="py-10">
               <Spinner label="Ranking hospitals by travel and waiting time" />
-            </div>
+            </Card>
           ) : null}
 
           {results && !searchBusy ? (
@@ -756,16 +694,40 @@ export default function PatientApp({ meta }) {
         </div>
 
         {!triageResult && !results ? (
-          <p className="px-1 text-center text-xs leading-relaxed text-ink-400">
-            You get a department, then the five nearest hospitals with a doctor in today, ranked by
-            travel plus waiting time. MediQueue AI never diagnoses.
-          </p>
+          <div className="grid grid-cols-3 gap-2 pt-1">
+            {[
+              ['1', 'Speak your problem'],
+              ['2', 'We rank nearby hospitals'],
+              ['3', 'Get a token & QR'],
+            ].map(([n, label]) => (
+              <div key={n} className="rounded-2xl bg-white/70 px-3 py-3 text-center ring-1 ring-ink-100">
+                <span className="mx-auto flex h-7 w-7 items-center justify-center rounded-full bg-brand-50 text-xs font-extrabold text-brand-600">
+                  {n}
+                </span>
+                <p className="mt-1.5 text-[11px] font-semibold leading-tight text-ink-600">{label}</p>
+              </div>
+            ))}
+            <p className="col-span-3 px-2 pt-2 text-center text-[11px] leading-relaxed text-ink-400">
+              MediQueue AI suggests a department. It never diagnoses.
+            </p>
+          </div>
         ) : null}
       </div>
     )
   } else if (tab === 'token') {
     content = (
-      <div className="space-y-5">
+      <div className="space-y-4">
+        <div className="flex items-center justify-between px-1">
+          <h1 className={`text-2xl font-extrabold tracking-tight text-ink-900 ${indic}`}>
+            {t('tabToken', language)}
+          </h1>
+          {hasOpenToken ? (
+            <Badge tone="green">
+              <span className="mq-pulse h-1.5 w-1.5 rounded-full bg-mint-500" /> Live
+            </Badge>
+          ) : null}
+        </div>
+
         {flash}
 
         {unread.length ? (
@@ -773,7 +735,7 @@ export default function PatientApp({ meta }) {
             {unread.map((note) => (
               <div
                 key={note.id}
-                className="flex items-start gap-3 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-inset ring-amber-200"
+                className="mq-rise flex items-start gap-3 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900 ring-1 ring-inset ring-amber-200"
               >
                 <svg className="mt-0.5 h-5 w-5 shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
                   <path d="M10 2a6 6 0 00-6 6v2.6l-1.3 2.6A1 1 0 003.6 15h12.8a1 1 0 00.9-1.4L16 11V8a6 6 0 00-6-6zM8 16a2 2 0 104 0H8z" />
@@ -781,14 +743,13 @@ export default function PatientApp({ meta }) {
                 <p className="flex-1">{note.message}</p>
               </div>
             ))}
-            <Button
-              variant="ghost"
-              onClick={() =>
-                api.markNotificationsRead().then(loadNotifications).catch(() => {})
-              }
+            <button
+              type="button"
+              onClick={() => api.markNotificationsRead().then(loadNotifications).catch(() => {})}
+              className="px-1 text-xs font-bold text-brand-600 hover:underline"
             >
-              Mark as read
-            </Button>
+              Mark all as read
+            </button>
           </div>
         ) : null}
 
@@ -800,9 +761,19 @@ export default function PatientApp({ meta }) {
             onRefresh={loadMe}
           />
         ) : (
-          <EmptyState title={t('noToken', language)}>
-            <span className="mt-4 block">
-              <Button onClick={() => goTo('find')}>{t('tabFind', language)} →</Button>
+          <EmptyState
+            title={<span className={indic}>{t('noToken', language)}</span>}
+            icon={
+              <svg className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M4 7a2 2 0 012-2h12a2 2 0 012 2v2a2 2 0 000 4v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2a2 2 0 000-4V7z" />
+              </svg>
+            }
+          >
+            <p>Tell us what is troubling you and book in under a minute.</p>
+            <span className="mt-5 block">
+              <Button onClick={() => goTo('find')}>
+                <span className={indic}>{t('tabFind', language)}</span> →
+              </Button>
             </span>
           </EmptyState>
         )}
@@ -811,50 +782,82 @@ export default function PatientApp({ meta }) {
       </div>
     )
   } else {
+    hero = patient ? (
+      <div className="mq-rise flex items-center gap-4">
+        <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-3xl bg-white/15 text-2xl font-extrabold ring-1 ring-white/25">
+          {(patient.name || '?').slice(0, 1).toUpperCase()}
+        </span>
+        <div className="min-w-0">
+          <p className="truncate text-xl font-extrabold">{patient.name}</p>
+          <p className="truncate text-sm text-white/70">
+            +91 {patient.phone}
+            {patient.verified ? ' · verified' : ''}
+          </p>
+        </div>
+      </div>
+    ) : (
+      <div className="mq-rise">
+        <p className={`text-2xl font-extrabold ${indic}`}>{t('guest', language)}</p>
+        <p className={`text-sm text-white/70 ${indic}`}>{t('signInSub', language)}</p>
+      </div>
+    )
     content = (
-      <div className="space-y-5">
+      <div className="space-y-4">
         {flash}
-        {patient ? (
-          <>
-            <Card className="flex items-center justify-between gap-3 px-5 py-4">
-              <div className="flex min-w-0 items-center gap-3">
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-lg font-bold text-brand-800">
-                  {(patient.name || '?').slice(0, 1).toUpperCase()}
-                </span>
-                <div className="min-w-0">
-                  <p className="truncate text-base font-semibold text-white">{patient.name}</p>
-                  <p className="truncate text-xs text-slate-500">
-                    {patient.phone} · {patient.verified ? 'verified' : 'not verified'}
-                  </p>
-                </div>
-              </div>
-              <Button variant="secondary" onClick={signOut}>
-                Sign out
-              </Button>
-            </Card>
-            <FairUseCard fairUse={patient.fair_use} rules={meta?.rules} />
-          </>
-        ) : (
-          <Card className="px-5 py-6">
-            <SignIn onSignedIn={handleSignedIn} demoPhones={meta?.demo?.patient_phones} title="Sign in" />
-          </Card>
-        )}
 
+        {!patient ? (
+          <Card className="px-5 py-6">
+            <h2 className={`mb-4 text-lg font-extrabold text-ink-900 ${indic}`}>{t('signInTitle', language)}</h2>
+            <SignInForm language={language} onSignedIn={handleSignedIn} demoPhones={meta?.demo?.patient_phones} />
+          </Card>
+        ) : null}
+
+        <Card className="px-5 py-4">
+          <p className={`text-sm font-extrabold text-ink-900 ${indic}`}>{t('language', language)}</p>
+          <div className="mt-3 grid grid-cols-3 gap-2">
+            {LANGUAGES.map((option) => (
+              <button
+                key={option.code}
+                type="button"
+                lang={option.code}
+                onClick={() => chooseLanguage(option.code)}
+                aria-pressed={option.code === language}
+                className={`rounded-xl px-2 py-2 text-sm font-bold transition ${
+                  option.code === language
+                    ? 'bg-brand-600 text-white'
+                    : 'bg-ink-50 text-ink-700 ring-1 ring-inset ring-ink-100 hover:bg-brand-50'
+                }`}
+              >
+                {option.native_name}
+              </button>
+            ))}
+          </div>
+        </Card>
+
+        {patient ? <FairUseCard fairUse={patient.fair_use} rules={meta?.rules} /> : null}
+
+        {IS_NATIVE ? <VoiceCheck language={language} /> : null}
         {IS_NATIVE ? <ServerSetting /> : null}
 
         <Card className="px-5 py-4">
-          <p className="text-sm font-semibold text-white">About this prototype</p>
-          <p className="mt-1 text-xs leading-relaxed text-slate-500">
+          <p className="text-sm font-extrabold text-ink-900">About this prototype</p>
+          <p className="mt-1 text-xs leading-relaxed text-ink-500">
             {meta?.simulated_data_notice ||
               'Hospital names and locations are real public facilities; all queue numbers, doctors, patients and crowd counts are simulated.'}
           </p>
           {meta?.speech ? (
-            <p className="mt-2 text-xs text-slate-500">
+            <p className="mt-2 text-xs text-ink-400">
               Speech: <span className="font-mono">{meta.speech.engine}</span>
               {meta.speech.on_device ? ' · on device' : ' · cloud'}
             </p>
           ) : null}
         </Card>
+
+        {patient ? (
+          <Button variant="danger-soft" size="lg" onClick={signOut} className="w-full">
+            <span className={indic}>{t('signOut', language)}</span>
+          </Button>
+        ) : null}
       </div>
     )
   }
@@ -864,17 +867,25 @@ export default function PatientApp({ meta }) {
       tab={tab}
       onTab={goTo}
       language={language}
-      tokenBadge={hasOpenToken ? `#${activeToken.number}` : null}
+      tokenBadge={hasOpenToken ? `${activeToken.number}` : null}
       alertCount={unread.length}
+      hero={hero}
     >
       {content}
 
       <Sheet open={Boolean(pendingRow)} onClose={() => setPendingRow(null)}>
-        <SignIn
-          onSignedIn={handleSignedIn}
-          demoPhones={meta?.demo?.patient_phones}
-          title={t('signInToBook', language)}
-        />
+        <h2 className={`text-xl font-extrabold tracking-tight text-ink-900 ${indic}`}>
+          {t('signInToBook', language)}
+        </h2>
+        {pendingRow ? (
+          <p className="mt-1 text-sm text-ink-500">
+            Token #{pendingRow.next_token_number} at {pendingRow.hospital.name} is booked the moment
+            you verify.
+          </p>
+        ) : null}
+        <div className="mt-5">
+          <SignInForm language={language} onSignedIn={handleSignedIn} demoPhones={meta?.demo?.patient_phones} />
+        </div>
       </Sheet>
     </PatientShell>
   )

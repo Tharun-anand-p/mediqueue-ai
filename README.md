@@ -101,6 +101,25 @@ A **camera model on the reception computer counts the waiting crowd and stores
 no video**. Government hospitals are the focus; private hospitals may request
 access and are verified first.
 
+### Checking patients in at the desk
+Each token carries a QR code. Reception checks the patient in three ways, all
+on the reception site and all ending at `POST /api/reception/check-in`:
+
+1. **Webcam / tablet camera.** "Scan QR" (or the `/` key) opens a scanner;
+   the code is decoded in the browser by `qr-scanner`, so no image leaves the
+   PC. Needs HTTPS or localhost, which both the deployed site and `npm run
+   dev:reception` provide.
+2. **Handheld USB scanner.** These type the code and press Enter. The console
+   listens for that anywhere on the page, so the desk just scans — no click
+   first. (A ₹1,500 scanner is cheaper and faster than a webcam at a busy desk.)
+3. **Token number.** When a cracked or dim phone screen will not scan, pick the
+   doctor and type the number.
+
+The desk endpoint refuses a token from **another hospital** or **another day**,
+says who arrived and where to send them, and plays a tone (two rising notes for
+OK, one for "already checked in", a low buzz for a refusal), so the desk does
+not have to look up. The patient's phone shows "Checked in" within 10 seconds.
+
 ### Fair-use rules
 - Patients are alerted when **five tokens** remain ahead.
 - A patient absent when called is **held for three more patients**, then moved
@@ -289,7 +308,7 @@ cd backend
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-772 tests, covering:
+776 tests, covering:
 
 | File                     | What it proves                                                |
 | ------------------------ | ------------------------------------------------------------- |
