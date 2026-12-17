@@ -35,8 +35,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { IS_NATIVE } from './native.js'
 import { useNativeSpeech } from './useNativeSpeech.js'
 
+const IS_ANDROID = typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent)
+
 /** How long to wait after the patient stops talking before submitting. */
 const SILENCE_MS = 1600
+
+/** Restarts allowed while waiting for the patient to begin speaking. */
+const MAX_RESTARTS = 2
 
 /** How many competing readings to ask for. More costs nothing locally. */
 const MAX_ALTERNATIVES = 5
@@ -85,6 +90,7 @@ function useWebSpeech({ language = 'en-IN', onFinalResult } = {}) {
   const finalResultsRef = useRef([])
   const retriedRef = useRef(false)
   const stoppingRef = useRef(false)
+  const restartsRef = useRef(0)
 
   const callbackRef = useRef(onFinalResult)
   callbackRef.current = onFinalResult
@@ -129,7 +135,10 @@ function useWebSpeech({ language = 'en-IN', onFinalResult } = {}) {
     const recognition = new RecognitionClass()
     recognition.lang = languageRef.current
     recognition.interimResults = true
-    recognition.continuous = true
+    // Chrome on Android mishandles continuous mode (repeated chunks, and a
+    // restart loop that beeps). There, let the recogniser end the utterance
+    // itself; desktop browsers keep continuous mode and the silence timer.
+    recognition.continuous = !IS_ANDROID
     recognition.maxAlternatives = MAX_ALTERNATIVES
 
     recognition.onresult = (event) => {
@@ -184,7 +193,12 @@ function useWebSpeech({ language = 'en-IN', onFinalResult } = {}) {
       clearSilenceTimer()
       // The recogniser also ends itself on a long silence. If the patient has
       // not asked to stop and nothing was captured, go round again.
-      if (!stoppingRef.current && finalResultsRef.current.length === 0) {
+      if (
+        !stoppingRef.current &&
+        finalResultsRef.current.length === 0 &&
+        restartsRef.current < MAX_RESTARTS
+      ) {
+        restartsRef.current += 1
         try {
           recognition.start()
           return
@@ -214,6 +228,7 @@ function useWebSpeech({ language = 'en-IN', onFinalResult } = {}) {
     finalResultsRef.current = []
     retriedRef.current = false
     stoppingRef.current = false
+    restartsRef.current = 0
 
     try {
       startRecognition()
