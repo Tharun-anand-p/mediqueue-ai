@@ -631,3 +631,75 @@ def test_cors_allows_a_deployed_site_matching_the_pattern(monkeypatch):
         monkeypatch.delenv("MEDIQUEUE_CORS_ORIGIN_REGEX", raising=False)
         config.get_settings.cache_clear()
         importlib.reload(main)
+
+
+def _book_first_result(api, phone, name):
+    token = _sign_in(api, phone=phone, name=name)
+    row = api.get(
+        "/api/hospitals/search", params={"latitude": 13.08, "longitude": 80.27, "limit": 5}
+    ).json()["results"][0]
+    booked = api.post(
+        "/api/tokens/book", json={"doctor_id": row["doctor"]["id"]}, headers=_auth(token)
+    )
+    assert booked.status_code == 200, booked.text
+    return row, booked.json()["token"]
+
+
+def _desk(api, hospital_id):
+    response = api.post(
+        "/api/auth/reception/login", json={"hospital_id": hospital_id, "pin": "1234"}
+    )
+    assert response.status_code == 200, response.text
+    return _auth(response.json()["token"])
+
+
+def test_desk_scan_checks_in_and_says_who_arrived(api):
+    row, booked = _book_first_result(api, "9876500021", "Scan Patient")
+    desk = _desk(api, row["hospital"]["id"])
+
+    scanned = api.post("/api/reception/check-in", json={"qr_code": booked["qr_code"]}, headers=desk)
+    assert scanned.status_code == 200, scanned.text
+    body = scanned.json()
+    assert body["patient_name"] == "Scan Patient"
+    assert body["already_checked_in"] is False
+    assert body["token"]["number"] == booked["number"]
+    assert body["token"]["checked_in_at"]
+    assert body["token"]["department"]["name"]
+
+    again = api.post("/api/reception/check-in", json={"qr_code": booked["qr_code"]}, headers=desk)
+    assert again.status_code == 200
+    assert again.json()["already_checked_in"] is True
+
+
+def test_desk_scan_refuses_a_token_from_another_hospital(api):
+    row, booked = _book_first_result(api, "9876500022", "Wrong Desk")
+    others = [h for h in (1, 2, 3) if h != row["hospital"]["id"]]
+    desk = _desk(api, others[0])
+
+    response = api.post("/api/reception/check-in", json={"qr_code": booked["qr_code"]}, headers=desk)
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "WRONG_HOSPITAL"
+    assert row["hospital"]["name"] in response.json()["detail"]["message"]
+
+
+def test_desk_can_check_in_by_doctor_and_number_when_a_screen_will_not_scan(api):
+    row, booked = _book_first_result(api, "9876500023", "Typed Number")
+    desk = _desk(api, row["hospital"]["id"])
+
+    response = api.post(
+        "/api/reception/check-in",
+        json={"doctor_id": row["doctor"]["id"], "number": booked["number"]},
+        headers=desk,
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["patient_name"] == "Typed Number"
+
+
+def test_desk_check_in_rejects_unknown_codes_and_empty_requests(api):
+    desk = _desk(api, 1)
+    unknown = api.post("/api/reception/check-in", json={"qr_code": "MQ-not-a-real-code"}, headers=desk)
+    assert unknown.status_code == 404
+    empty = api.post("/api/reception/check-in", json={}, headers=desk)
+    assert empty.status_code == 422
+    anonymous = api.post("/api/reception/check-in", json={"qr_code": "MQ-whatever"})
+    assert anonymous.status_code == 401

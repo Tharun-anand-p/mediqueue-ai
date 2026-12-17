@@ -324,3 +324,93 @@ def update_crowd_count(
         "crowd_updated_at": hospital.crowd_updated_at.isoformat(),
         "stores_video": False,
     }
+
+
+# --------------------------------------------------------------------------
+# Checking patients in at the desk
+# --------------------------------------------------------------------------
+
+
+@router.post("/check-in")
+def reception_check_in(
+    body: schemas.ReceptionCheckIn,
+    hospital: m.Hospital = Depends(current_reception),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Check a patient in from the desk: camera scan, USB scanner or typed number.
+
+    Stricter than the open patient check-in. The token must be for this
+    hospital and for today, so a code from another hospital, or yesterday's,
+    is caught at the desk instead of slipping into the wrong queue. The reply
+    says who has arrived and where to send them.
+    """
+    today = date_cls.today()
+
+    if body.qr_code:
+        token = db.scalar(select(m.Token).where(m.Token.qr_code == body.qr_code.strip()))
+    elif body.doctor_id and body.number:
+        doctor = _doctor_of_hospital(db, hospital, body.doctor_id)
+        token = db.scalar(
+            select(m.Token)
+            .join(m.DoctorDay)
+            .where(
+                m.DoctorDay.doctor_id == doctor.id,
+                m.DoctorDay.day == today,
+                m.Token.number == body.number,
+            )
+        )
+    else:
+        raise DomainError(
+            "CHECK_IN_NEEDS_CODE",
+            "Scan the QR code, or choose the doctor and type the token number.",
+            status=422,
+        )
+
+    if token is None:
+        raise DomainError("TOKEN_NOT_FOUND", "No token matches that code.", status=404)
+
+    doctor_day = token.doctor_day
+    token_hospital = doctor_day.doctor.department.hospital
+    if token_hospital.id != hospital.id:
+        raise DomainError(
+            "WRONG_HOSPITAL",
+            f"Token {token.number} is for {token_hospital.name}, not this hospital.",
+            status=409,
+        )
+    if doctor_day.day != today:
+        raise DomainError(
+            "TOKEN_NOT_TODAY",
+            f"Token {token.number} was for {doctor_day.day.isoformat()}, not today.",
+            status=409,
+        )
+    if token.status == m.TOKEN_SERVED:
+        raise DomainError(
+            "ALREADY_SEEN",
+            f"Token {token.number} has already been seen by the doctor.",
+            status=409,
+        )
+
+    already = token.checked_in_at is not None
+    was_held = token.status == m.TOKEN_HELD
+    try:
+        token = token_engine.check_in(db, token.qr_code)
+    except DomainError:
+        db.rollback()
+        raise
+    db.commit()
+
+    patient_name = (token.patient.name if token.patient else None) or token.walk_in_name or "Walk-in"
+    payload = token_dict(db, token)
+    if was_held:
+        message = f"{patient_name} is back. Token {token.number} rejoins the queue at its place."
+    elif already:
+        message = f"Token {token.number} was already checked in."
+    else:
+        message = f"Welcome, {patient_name}. Token {token.number} is checked in."
+    return {
+        "token": payload,
+        "patient_name": patient_name,
+        "already_checked_in": already,
+        "was_held": was_held,
+        "message": message,
+    }

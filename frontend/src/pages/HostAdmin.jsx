@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, api, getToken, setToken } from '../api.js'
+import StaffLogin from '../apps/staff/StaffLogin.jsx'
+import StaffShell from '../apps/staff/StaffShell.jsx'
 import {
   Badge,
   Button,
@@ -8,6 +10,7 @@ import {
   ErrorNote,
   Field,
   Spinner,
+  SuccessNote,
   inputClass,
 } from '../components/ui.jsx'
 
@@ -32,17 +35,17 @@ function Login({ onSignedIn }) {
   }
 
   return (
-    <Card className="mx-auto max-w-md px-5 py-6">
-      <h2 className="text-lg font-bold text-slate-900">Platform host sign-in</h2>
-      <p className="mt-1 text-sm text-slate-600">
+    <div>
+      <h2 className="text-2xl font-extrabold tracking-tight text-ink-900">Host sign-in</h2>
+      <p className="mt-1 text-sm text-ink-500">
         The host approves hospital registrations. Private hospitals are verified before they
         get access.
       </p>
-      <form onSubmit={submit} className="mt-5 space-y-4">
+      <form onSubmit={submit} className="mt-7 space-y-5">
         <Field
           label="Host token"
           htmlFor="host-token"
-          hint="Set by MEDIQUEUE_ADMIN_TOKEN in .env. The demo default is pre-filled."
+          hint="Set by MEDIQUEUE_ADMIN_TOKEN. The demo default is filled in."
         >
           <input
             id="host-token"
@@ -53,30 +56,30 @@ function Login({ onSignedIn }) {
           />
         </Field>
         <ErrorNote error={error} onDismiss={() => setError(null)} />
-        <Button type="submit" disabled={busy} className="w-full">
-          {busy ? 'Signing in…' : 'Sign in'}
+        <Button type="submit" size="lg" disabled={busy} className="w-full">
+          {busy ? 'Signing in…' : 'Open the host console'}
         </Button>
       </form>
-    </Card>
+    </div>
   )
 }
 
 function Stat({ label, value, tone = 'slate' }) {
   const tones = {
-    slate: 'text-slate-900',
-    green: 'text-emerald-700',
-    amber: 'text-amber-700',
-    brand: 'text-brand-100',
+    slate: 'text-ink-900',
+    green: 'text-mint-600',
+    amber: 'text-amber-600',
+    brand: 'text-brand-600',
   }
   return (
-    <div className="rounded-xl bg-slate-50 px-4 py-3">
-      <p className="text-xs text-slate-500">{label}</p>
-      <p className={`text-2xl font-bold ${tones[tone]}`}>{value}</p>
+    <div className="rounded-3xl bg-white px-4 py-4 shadow-card ring-1 ring-ink-100">
+      <p className={`tabular text-3xl font-extrabold leading-none ${tones[tone]}`}>{value}</p>
+      <p className="mt-1.5 text-xs font-semibold text-ink-500">{label}</p>
     </div>
   )
 }
 
-export default function HostAdmin() {
+export default function HostAdmin({ meta, metaError }) {
   const [signedIn, setSignedIn] = useState(Boolean(getToken('host')))
   const [loading, setLoading] = useState(Boolean(getToken('host')))
   const [pending, setPending] = useState([])
@@ -140,38 +143,52 @@ export default function HostAdmin() {
 
   if (loading) {
     return (
-      <div className="py-16">
+      <div className="flex min-h-dvh items-center justify-center bg-canvas">
         <Spinner label="Opening the host console" />
       </div>
     )
   }
 
-  if (!signedIn) return <Login onSignedIn={load} />
+  if (!signedIn) {
+    return (
+      <StaffLogin
+        role="Platform host"
+        title="Approve hospitals. Watch the whole network."
+        lead="Hospitals join MediQueue only after the host checks them. Government facilities are matched to the district record; private ones are verified first."
+        features={[
+          { icon: 'shield', title: 'Verified hospitals only', text: 'Every registration waits here for an approve or reject decision with a note.' },
+          { icon: 'chart', title: 'Network at a glance', text: 'Tokens today, app versus counter, desks online, suspended patients.' },
+          { icon: 'hospital', title: 'Every hospital listed', text: 'Status, reception presence and departments in one table.' },
+        ]}
+      >
+        <Login onSignedIn={load} />
+      </StaffLogin>
+    )
+  }
+
+  const actions = (
+    <Button
+      size="sm"
+      variant="glass"
+      onClick={() => {
+        setToken('host', null)
+        setSignedIn(false)
+      }}
+    >
+      Sign out
+    </Button>
+  )
 
   return (
-    <div className="space-y-5">
-      <Card className="px-5 py-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-bold text-slate-900">Platform host</h2>
-            <p className="text-sm text-slate-600">
-              Approve hospital registrations and watch the platform{' '}
-              {overview ? `· ${overview.day}` : ''}
-            </p>
-          </div>
-          <Button
-            variant="secondary"
-            onClick={() => {
-              setToken('host', null)
-              setSignedIn(false)
-            }}
-          >
-            Sign out
-          </Button>
-        </div>
-
+    <StaffShell role="Platform host" subtitle="Hospital network" meta={meta} metaError={metaError} actions={actions}>
+    <div className="space-y-6">
+      <div>
+        <p className="text-sm font-semibold text-ink-500">{overview ? overview.day : ''}</p>
+        <h1 className="text-3xl font-extrabold tracking-tight text-ink-900">Network overview</h1>
+      </div>
+      <div>
         {overview ? (
-          <div className="mt-4 grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <Stat label="Hospitals approved" value={overview.hospitals_approved} tone="green" />
             <Stat label="Awaiting approval" value={overview.hospitals_pending} tone="amber" />
             <Stat label="Receptions online" value={overview.receptions_online} tone="brand" />
@@ -182,13 +199,9 @@ export default function HostAdmin() {
             <Stat label="Suspended patients" value={overview.suspended_patients} tone="amber" />
           </div>
         ) : null}
-      </Card>
+      </div>
 
-      {notice ? (
-        <div className="rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-900 ring-1 ring-inset ring-emerald-200">
-          {notice}
-        </div>
-      ) : null}
+      <SuccessNote onDismiss={() => setNotice(null)}>{notice}</SuccessNote>
       <ErrorNote error={error} onDismiss={() => setError(null)} />
 
       <section className="space-y-3">
@@ -354,5 +367,6 @@ export default function HostAdmin() {
         </Card>
       </section>
     </div>
+    </StaffShell>
   )
 }
