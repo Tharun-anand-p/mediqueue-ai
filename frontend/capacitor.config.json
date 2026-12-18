@@ -3,7 +3,7 @@
   "appName": "MediQueue",
   "webDir": "dist/patient",
   "android": {
-    "backgroundColor": "#0a524d"
+    "backgroundColor": "#151d4a"
   },
   "plugins": {
     "SplashScreen": { "launchAutoHide": true }

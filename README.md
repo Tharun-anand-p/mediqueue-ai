@@ -87,6 +87,13 @@ Five nearby hospitals that have a suitable doctor available, ranked by
 **travel time + waiting time**. Filters for distance, department, and
 government or private.
 
+### Hospital search
+A **Hospitals** tab finds any hospital by name ("Stanley"), area ("Anna Nagar")
+or need ("eye", "bone", "pregnancy" are matched to their departments), nearest
+first. A hospital's page shows every department and every doctor's live queue
+(now serving, waiting, estimated wait, tokens left), refreshed every 15 seconds,
+with directions, a call button and booking. Backed by `GET /api/hospitals/directory`.
+
 ### Shared queue
 App bookings and counter bookings draw from **one token sequence per doctor per
 day**. After ten walk-ins, an app user gets token 11 and the counter issues 12.
@@ -308,7 +315,7 @@ cd backend
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-776 tests, covering:
+779 tests, covering:
 
 | File                     | What it proves                                                |
 | ------------------------ | ------------------------------------------------------------- |

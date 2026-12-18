@@ -23,6 +23,15 @@ function TokenIcon({ active }) {
   )
 }
 
+function HospitalIcon({ active }) {
+  return (
+    <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 21V8l8-5 8 5v13H4z" fill={active ? 'currentColor' : 'none'} />
+      <path d="M12 8v5m-2.5-2.5h5M9.5 21v-4h5v4" stroke={active ? '#fff' : 'currentColor'} />
+    </svg>
+  )
+}
+
 function AccountIcon({ active }) {
   return (
     <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -47,6 +56,7 @@ export default function PatientShell({ tab, onTab, language, tokenBadge, alertCo
   const indic = INDIC.has(language) ? 'script-indic' : ''
   const tabs = [
     { id: 'find', label: t('tabFind', language), Icon: HomeIcon },
+    { id: 'hospitals', label: t('tabHospitals', language), Icon: HospitalIcon },
     // Alerts are read on the token tab, so that is where the dot goes.
     { id: 'token', label: t('tabToken', language), Icon: TokenIcon, badge: tokenBadge, dot: alertCount > 0 },
     { id: 'account', label: t('tabAccount', language), Icon: AccountIcon },
@@ -72,7 +82,7 @@ export default function PatientShell({ tab, onTab, language, tokenBadge, alertCo
                   <path d="M2.5 5.5A3 3 0 015.5 2.5h1.3a2 2 0 011.94 1.5l.7 2.8a2 2 0 01-.55 1.92l-1.1 1.1a14.5 14.5 0 006.4 6.4l1.1-1.1a2 2 0 011.92-.55l2.8.7a2 2 0 011.5 1.94v1.3a3 3 0 01-3 3A16.5 16.5 0 012.5 5.5z" />
                 </svg>
               </span>
-              <span className={`leading-none ${indic}`}>{t('emergency', language)}</span>
+              <span className={`hidden leading-none min-[400px]:inline ${indic}`}>{t('emergency', language)}</span>
               <span className="tabular leading-none">108</span>
             </a>
           </div>
@@ -89,7 +99,7 @@ export default function PatientShell({ tab, onTab, language, tokenBadge, alertCo
         className="fixed inset-x-0 bottom-0 z-30 border-t border-ink-100 bg-white/95 shadow-[0_-8px_30px_-12px_rgb(15_22_49/0.15)] backdrop-blur-md"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
-        <ul className="mx-auto grid max-w-2xl grid-cols-3 px-2">
+        <ul className="mx-auto grid max-w-2xl grid-cols-4 px-1">
           {tabs.map(({ id, label, Icon, badge, dot }) => {
             const active = tab === id
             return (

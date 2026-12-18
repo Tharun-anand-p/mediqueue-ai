@@ -146,6 +146,7 @@ export const api = {
   // --- hospitals ----------------------------------------------------------
   searchHospitals: (params) => request('/api/hospitals/search', { params }),
   departments: () => request('/api/hospitals/departments'),
+  hospitalDirectory: (params) => request('/api/hospitals/directory', { params }),
   hospital: (id) => request(`/api/hospitals/${id}`),
 
   // --- tokens -------------------------------------------------------------
