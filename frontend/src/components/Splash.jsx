@@ -18,6 +18,16 @@ export default function Splash({ subtitle = 'Smart hospital queues', onDone, min
     return () => clearTimeout(timer)
   }, [minMs])
 
+  // index.html paints the page navy so nothing light (or the Android
+  // WebView's own colour) shows before this screen. Once it has gone, the
+  // light pages behind it take over.
+  useEffect(
+    () => () => {
+      document.documentElement.style.backgroundColor = ''
+    },
+    [],
+  )
+
   // Fade out once the minimum time has passed and the app is ready behind it.
   useEffect(() => {
     if (!leaving) return undefined

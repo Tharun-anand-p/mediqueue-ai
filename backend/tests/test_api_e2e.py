@@ -703,3 +703,42 @@ def test_desk_check_in_rejects_unknown_codes_and_empty_requests(api):
     assert empty.status_code == 422
     anonymous = api.post("/api/reception/check-in", json={"qr_code": "MQ-whatever"})
     assert anonymous.status_code == 401
+
+
+# --- hospital directory: search by name, area or department ----------------
+
+
+def test_directory_lists_every_approved_hospital_and_hides_pending_ones(api):
+    body = api.get("/api/hospitals/directory").json()
+    names = [h["name"] for h in body["results"]]
+    assert "Thamarai Speciality Clinic" not in names  # still awaiting approval
+    assert len(names) == body["count"] >= 3
+    first = body["results"][0]
+    assert {"departments", "departments_open_today", "shortest_wait_minutes", "doctors_listed"} <= first.keys()
+    assert first["distance_km"] is None  # no location given
+
+
+def test_directory_finds_a_hospital_by_name_area_and_department(api):
+    by_name = api.get("/api/hospitals/directory", params={"q": "tambaram"}).json()["results"]
+    assert [h["name"] for h in by_name] == ["Government Hospital, Tambaram"]
+
+    by_area = api.get("/api/hospitals/directory", params={"q": "Park town"}).json()["results"]
+    assert by_area[0]["name"] == "Government General Hospital, Park Town"
+
+    by_department = api.get("/api/hospitals/directory", params={"q": "general med"}).json()["results"]
+    assert by_department, "a department word should find the hospitals that have it"
+    assert all(h["matched_departments"] == ["General Medicine"] for h in by_department)
+
+    assert api.get("/api/hospitals/directory", params={"q": "zzzz"}).json()["count"] == 0
+
+
+def test_directory_sorts_by_distance_and_filters_by_kind(api):
+    near_park_town = {"latitude": 13.0827, "longitude": 80.2785}
+    results = api.get("/api/hospitals/directory", params=near_park_town).json()["results"]
+    distances = [h["distance_km"] for h in results]
+    assert distances == sorted(distances)
+    assert results[0]["name"] == "Government General Hospital, Park Town"
+    assert results[0]["travel_minutes"] >= 1
+
+    private = api.get("/api/hospitals/directory", params={"kind": "PRIVATE"}).json()["results"]
+    assert private and all(h["kind"] == "PRIVATE" for h in private)

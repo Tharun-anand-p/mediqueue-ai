@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, BUILT_IN_API_BASE, api, getApiBase, getToken, setApiBase, setToken } from '../api.js'
+import HospitalsTab from '../apps/patient/HospitalsTab.jsx'
 import { INDIC, LANGUAGES } from '../apps/patient/languages.js'
 import PatientShell from '../apps/patient/PatientShell.jsx'
 import SignInForm from '../apps/patient/SignInForm.jsx'
@@ -404,8 +405,10 @@ export default function PatientApp({ meta }) {
       goTo('token')
     } catch (err) {
       setError(err)
+      // The reason is shown at the top of the page: take the patient there.
+      window.scrollTo({ top: 0, behavior: 'smooth' })
       // A refusal changes the queue state the patient is looking at.
-      runSearch(departmentOverride)
+      if (results) runSearch(departmentOverride)
     } finally {
       setBookingDoctorId(null)
     }
@@ -416,9 +419,9 @@ export default function PatientApp({ meta }) {
     // booking they tapped goes through without tapping again.
     if (!patient) {
       setPendingRow(row)
-      return
+      return Promise.resolve()
     }
-    book(row)
+    return book(row)
   }
 
   async function handleSignedIn() {
@@ -712,6 +715,27 @@ export default function PatientApp({ meta }) {
             </p>
           </div>
         ) : null}
+      </div>
+    )
+  } else if (tab === 'hospitals') {
+    hero = (
+      <div className="mq-rise">
+        <h1 className={`text-2xl font-extrabold tracking-tight ${indic}`}>{t('hospitalsTitle', language)}</h1>
+        <p className={`mt-1 text-sm text-white/75 ${indic}`}>{t('hospitalsSub', language)}</p>
+      </div>
+    )
+    content = (
+      <div className="space-y-4">
+        {flash}
+        <HospitalsTab
+          language={language}
+          location={location}
+          locationLabel={locationLabel}
+          onUseLocation={useMyLocation}
+          onBook={handleBook}
+          bookingDoctorId={bookingDoctorId}
+          canBook={!hasOpenToken}
+        />
       </div>
     )
   } else if (tab === 'token') {
