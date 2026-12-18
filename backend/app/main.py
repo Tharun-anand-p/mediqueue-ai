@@ -12,11 +12,12 @@ from contextlib import asynccontextmanager
 from datetime import date as date_cls
 
 from fastapi import FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.config import get_settings
-from app.core import fairuse, speech, triage
+from app.core import demo_refresh, fairuse, speech, triage
 from app.core import ranking
 from app.core import tokens as token_engine
 from app.core.errors import DomainError
@@ -31,6 +32,9 @@ settings = get_settings()
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """Create the tables on start-up so a fresh clone just works."""
     init_db()
+    if settings.demo_daily_reseed:
+        # The start command has just seeded today's data.
+        demo_refresh.mark_seeded(date_cls.today())
     yield
 
 
@@ -57,6 +61,14 @@ app.add_middleware(
 )
 
 
+@app.middleware("http")
+async def fresh_demo_day(request: Request, call_next):
+    """On the public demo, the first request of a new day reseeds the data."""
+    if settings.demo_daily_reseed and request.method != "OPTIONS":
+        await run_in_threadpool(demo_refresh.refresh_if_new_day)
+    return await call_next(request)
+
+
 @app.exception_handler(DomainError)
 async def domain_error_handler(_request: Request, exc: DomainError) -> JSONResponse:
     """Turn a product rule into a clean JSON error the frontend can switch on."""
@@ -73,7 +85,13 @@ app.include_router(admin.router)
 
 @app.get("/api/health", tags=["meta"])
 def health() -> dict:
-    return {"status": "ok", "day": date_cls.today().isoformat()}
+    seeded = demo_refresh.seeded_day()
+    return {
+        "status": "ok",
+        "day": date_cls.today().isoformat(),
+        "demo_daily_reseed": settings.demo_daily_reseed,
+        "demo_data_day": seeded.isoformat() if seeded else None,
+    }
 
 
 @app.get("/api/meta", tags=["meta"])

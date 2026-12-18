@@ -302,9 +302,24 @@ If Render adds a suffix because a name is taken, set the real addresses in
 already accepts any `mediqueue-ai-*.onrender.com` origin, and the Android app's
 `https://localhost`. For the APK, set the repository variable `API_BASE`.
 
-Free-plan caveats: the API sleeps after 15 idle minutes (the first request then
-takes about a minute), and its disk is not kept, so each start re-seeds fresh
-simulated data for that day.
+### Keeping the free demo always on
+
+Render's free plan sleeps the API after 15 idle minutes (the next request then
+takes about a minute) and does not keep its disk. Three things make the demo
+behave like an always-on service anyway, at no cost:
+
+1. **Keep-awake ping.** [`.github/workflows/keep-awake.yml`](.github/workflows/keep-awake.yml)
+   calls `/api/health` every 10 minutes. GitHub may start scheduled jobs late,
+   so a free uptime monitor (UptimeRobot, cron-job.org) pinging
+   `https://mediqueue-ai-api.onrender.com/api/health` every 5 minutes is the
+   reliable second line. One service awake all month uses ~744 of the 750 free
+   instance hours; the three static sites use none.
+2. **Fresh data every day.** `MEDIQUEUE_DEMO_DAILY_RESEED=1` rebuilds the
+   simulated queues on the first request of each new day, so an API that never
+   restarts still shows today's queues. `TZ=Asia/Kolkata` keeps "today" Indian.
+3. **A clear message if it is asleep anyway.** Every app pings the API on
+   opening; if it is slow, a notice says the server is waking and disappears
+   when it answers.
 
 ---
 
@@ -315,7 +330,7 @@ cd backend
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-779 tests, covering:
+782 tests, covering:
 
 | File                     | What it proves                                                |
 | ------------------------ | ------------------------------------------------------------- |

@@ -14,9 +14,14 @@
 #
 # Free-plan facts worth knowing before a demo:
 # - The API sleeps after 15 idle minutes; the first request then takes ~1 min.
-#   Open the patient site a minute before presenting.
+#   .github/workflows/keep-awake.yml (and/or an external uptime monitor)
+#   pings /api/health every few minutes so judges never meet a sleeping API.
+#   One web service awake all month is ~744 of the 750 free hours, so keep
+#   no other free web service in this Render workspace.
 # - The disk is not kept, so the start command re-seeds fresh simulated data
-#   for today on every start. Tokens booked during a demo vanish on restart.
+#   for today on every start, and MEDIQUEUE_DEMO_DAILY_RESEED rebuilds it on
+#   the first request of each new day while the API stays awake. Tokens booked
+#   during a demo vanish at the next restart or new day.
 
 services:
   - type: web
@@ -36,6 +41,12 @@ services:
         value: ^https://mediqueue-ai-[a-z0-9-]+\.onrender\.com$
       - key: MEDIQUEUE_STT_BACKEND
         value: browser
+      # Dates and clinic hours are Indian: run the server on IST, not UTC.
+      - key: TZ
+        value: Asia/Kolkata
+      # Public demo: fresh simulated queues every day (app/core/demo_refresh.py).
+      - key: MEDIQUEUE_DEMO_DAILY_RESEED
+        value: "1"
       # Demo value, shown on the host sign-in page so judges can get in. The
       # data is simulated; change it for anything real.
       - key: MEDIQUEUE_ADMIN_TOKEN

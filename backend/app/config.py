@@ -48,6 +48,14 @@ class Settings:
 
         self.crowd_camera_index: int = int(os.getenv("MEDIQUEUE_CROWD_CAMERA_INDEX", "0"))
 
+        # Public demo only: rebuild the simulated data on the first request of
+        # each new day (app/core/demo_refresh.py). Never on for real data.
+        self.demo_daily_reseed: bool = os.getenv("MEDIQUEUE_DEMO_DAILY_RESEED", "").strip().lower() in {
+            "1",
+            "true",
+            "yes",
+        }
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
