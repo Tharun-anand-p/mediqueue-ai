@@ -188,7 +188,7 @@ function VoiceCheck({ language }) {
             <li key={row.label} className="flex items-start gap-2 py-2 text-xs">
               <span className={`mt-0.5 h-2 w-2 shrink-0 rounded-full ${row.ok ? 'bg-mint-500' : 'bg-clay-500'}`} />
               <span className="w-36 shrink-0 font-bold text-ink-700">{row.label}</span>
-              <span className="min-w-0 break-words text-ink-600">{row.value}</span>
+              <span className="min-w-0 whitespace-pre-line break-words text-ink-600">{row.value}</span>
             </li>
           ))}
         </ul>

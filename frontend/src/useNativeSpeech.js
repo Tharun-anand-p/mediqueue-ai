@@ -9,32 +9,55 @@
  *
  * Two ways to listen, because phones differ:
  *
- * 1. **Google's voice dialog** (`popup: true`): the system "Speak now" sheet.
- *    Every phone with the Google app has it, Indian users know it from Google
- *    search, and it is the path least likely to fail silently. Used first.
- * 2. **In-app** (`popup: false`): Android's SpeechRecognizer inside our own
- *    screen. The fallback when the dialog cannot open.
+ * 1. **In-app, with live words** (`popup: false, partialResults: true`):
+ *    Android's SpeechRecognizer inside our own screen. The patient sees the
+ *    words appear as they speak, which is the reassurance a first-time user
+ *    needs. We decide when they have finished (a short pause), because in
+ *    this mode Android keeps listening until told to stop.
+ * 2. **Google's voice dialog** (`popup: true`): the system "Speak now" sheet.
+ *    The fallback when the in-app recogniser gives nothing at all.
  *
- * Nothing here may leave the patient facing a dead button:
- *
- * - The mic reacts the instant it is tapped ("Starting the microphone…").
- * - Every call into Android has a time limit. A phone whose speech service
- *   never answers gets a message naming the step that stalled, instead of
- *   silence.
- * - Each failure is reported with Android's own words, so it can be fixed.
+ * Nothing may end in silence. Every outcome - words, nothing heard, the dialog
+ * closing without text, a stalled service - reaches the patient as text or a
+ * message. Each step is also written to a small log that the Account screen's
+ * "Voice check" shows, so a failure on a phone we do not have can be read off
+ * a screenshot.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 const MAX_ALTERNATIVES = 5
+/** No new words for this long: the patient has finished. */
+const PAUSE_MS = 2200
+/** In-app recogniser has reported nothing at all after this long. */
+const NOTHING_MS = 9000
+/** After asking Android to stop, wait this long for its final words. */
+const FINAL_GRACE_MS = 1200
+/** Hard limit on one in-app listen. */
+const MAX_LISTEN_MS = 30000
 
 // Loaded only inside the Android app, so the websites never download it.
+//
+// The plugin object is a Capacitor proxy that answers to ANY property name,
+// including "then". A promise that resolves with it therefore treats it as
+// another promise and waits for it forever. So it is always handed around
+// inside a plain wrapper object, never as a promise's value.
 const plugin = () =>
-  import('@capacitor-community/speech-recognition').then((m) => m.SpeechRecognition)
+  import('@capacitor-community/speech-recognition').then((m) => ({ sr: m.SpeechRecognition }))
 
 /** Android's "heard nothing" errors: worth a retry, not a fallback. */
-const NOTHING_HEARD = /no match|no speech|speech timeout|didn'?t understand/i
+const NOTHING_HEARD = /no match|no speech|speech timeout|didn'?t understand|nothing heard/i
 
-/** Reject if Android has not answered in `ms`, naming the step. */
+// ---------------------------------------------------------------- event log
+
+const LOG = []
+function log(event) {
+  LOG.push(`${new Date().toTimeString().slice(0, 8)} ${event}`)
+  if (LOG.length > 30) LOG.shift()
+}
+export const voiceLog = () => [...LOG]
+
+// ------------------------------------------------------------------ helpers
+
 function withTimeout(promise, ms, step) {
   let timer
   return Promise.race([
@@ -45,14 +68,18 @@ function withTimeout(promise, ms, step) {
   ]).finally(() => clearTimeout(timer))
 }
 
+const clean = (matches) => [...new Set((matches || []).map((m) => String(m).trim()).filter(Boolean))]
+
 // Remembered for the session: which way of listening worked on this phone.
-let preferInApp = false
+let preferPopup = false
 
 function explain(raw) {
   const text = String(raw || '').trim()
   if (/^timeout:/.test(text)) {
-    const step = text.slice(8)
-    return `The phone's speech service did not respond (${step}). Make sure the Google app is installed and up to date, then try again — or type your symptom.`
+    return `The phone's speech service did not respond (${text.slice(8)}). Make sure the Google app is installed and up to date, then try again, or type your symptom.`
+  }
+  if (text === 'dialog closed') {
+    return "Google's voice window closed without any words. Tap the mic and start speaking as soon as it opens. If this keeps happening, run Account → Voice check and send a screenshot."
   }
   if (/permission|denied/i.test(text)) {
     return 'Microphone access is off. Allow it in Settings → Apps → MediQueue → Permissions, or type your symptom.'
@@ -74,22 +101,132 @@ function explain(raw) {
 
 async function ensurePermission(sr) {
   const status = await withTimeout(sr.checkPermissions(), 8000, 'permission check')
+  log(`permission: ${status.speechRecognition}`)
   if (status.speechRecognition === 'granted') return
   // The system dialog waits for the patient, so give it time.
   const asked = await withTimeout(sr.requestPermissions(), 120000, 'permission request')
+  log(`permission asked: ${asked.speechRecognition}`)
   if (asked.speechRecognition !== 'granted') throw new Error('permission denied')
 }
 
-async function listen(sr, language, popup) {
-  const { matches = [] } = await withTimeout(
-    sr.start({ language, maxResults: MAX_ALTERNATIVES, partialResults: false, popup }),
-    // The dialog closes itself after a pause; the in-app recogniser should
-    // have answered well within this.
-    popup ? 90000 : 25000,
-    popup ? 'voice dialog' : 'in-app recogniser',
-  )
-  return [...new Set(matches.map((m) => String(m).trim()).filter(Boolean))]
+/**
+ * Listen inside the app, showing words as they arrive. Resolves with the
+ * readings, or rejects with "nothing heard" / "in-app silent" / an error.
+ * `control.finish` lets a second tap end it early.
+ */
+export function listenInApp(sr, language, onWords, control) {
+  return new Promise((resolve, reject) => {
+    let latest = []
+    let settled = false
+    let stopping = false
+    const handles = []
+    const timers = new Set()
+    let pauseTimer = null
+
+    const later = (fn, ms) => {
+      const id = setTimeout(() => {
+        timers.delete(id)
+        fn()
+      }, ms)
+      timers.add(id)
+      return id
+    }
+    const cleanup = () => {
+      settled = true
+      timers.forEach(clearTimeout)
+      handles.forEach((h) => h.remove?.())
+      control.finish = null
+    }
+    const settle = (why) => {
+      if (settled) return
+      cleanup()
+      log(`in-app done: ${why}, ${latest.length} reading(s)`)
+      if (latest.length) resolve(latest)
+      else reject(new Error(why))
+    }
+    // Ask Android to stop, then give it a moment to send its final words.
+    const finish = (why) => {
+      if (settled || stopping) return
+      stopping = true
+      sr.stop().catch(() => {})
+      later(() => settle(why), FINAL_GRACE_MS)
+    }
+    control.finish = () => finish('tapped')
+
+    ;(async () => {
+      try {
+        handles.push(
+          await sr.addListener('partialResults', ({ matches }) => {
+            const readings = clean(matches)
+            if (!readings.length || settled) return
+            if (!latest.length) log('in-app: first words')
+            latest = readings
+            onWords(readings[0])
+            if (pauseTimer) {
+              clearTimeout(pauseTimer)
+              timers.delete(pauseTimer)
+            }
+            if (!stopping) pauseTimer = later(() => finish('pause'), PAUSE_MS)
+          }),
+        )
+        handles.push(
+          await sr.addListener('listeningState', ({ status }) => {
+            log(`in-app state: ${status}`)
+            // Android decided the speech ended: collect the final words.
+            if (status === 'stopped' && !stopping && !settled) {
+              stopping = true
+              later(() => settle('ended'), FINAL_GRACE_MS)
+            }
+          }),
+        )
+        log(`in-app start (${language})`)
+        await withTimeout(
+          sr.start({ language, maxResults: MAX_ALTERNATIVES, partialResults: true, popup: false }),
+          8000,
+          'in-app recogniser',
+        )
+        log('in-app listening')
+      } catch (err) {
+        log(`in-app failed: ${err?.message || err}`)
+        if (!settled) {
+          cleanup()
+          reject(err)
+        }
+        return
+      }
+      // In this mode Android reports its errors nowhere we can see, so watch:
+      // nothing at all after a while means it is not working on this phone.
+      later(() => {
+        if (!latest.length && !stopping) finish('in-app silent')
+      }, NOTHING_MS)
+      later(() => finish('time limit'), MAX_LISTEN_MS)
+    })()
+  })
 }
+
+/** Google's "Speak now" dialog. */
+export async function listenPopup(sr, language) {
+  log(`dialog start (${language})`)
+  try {
+    const { matches } = await withTimeout(
+      sr.start({ language, maxResults: MAX_ALTERNATIVES, partialResults: false, popup: true }),
+      90000,
+      'voice dialog',
+    )
+    const readings = clean(matches)
+    log(`dialog returned ${readings.length} reading(s)`)
+    if (!readings.length) throw new Error('no match')
+    return readings
+  } catch (err) {
+    const message = String(err?.message || err || '')
+    log(`dialog error: ${message || '(empty)'}`)
+    // Result code 0: the dialog closed without giving text back.
+    if (message === '0') throw new Error('dialog closed')
+    throw err
+  }
+}
+
+// --------------------------------------------------------------------- hook
 
 export function useNativeSpeech({ language = 'en-IN', onFinalResult } = {}) {
   const [listening, setListening] = useState(false)
@@ -101,49 +238,52 @@ export function useNativeSpeech({ language = 'en-IN', onFinalResult } = {}) {
   const languageRef = useRef(language)
   languageRef.current = language
   const runRef = useRef(0)
+  const controlRef = useRef({ finish: null })
 
   const start = useCallback(async () => {
     const run = ++runRef.current
+    const current = () => run === runRef.current
     setError(null)
     // Feedback first: the button changes before Android has said anything.
     setListening(true)
     setInterim('Starting the microphone…')
 
     try {
-      const sr = await withTimeout(plugin(), 8000, 'loading speech')
+      const { sr } = await withTimeout(plugin(), 8000, 'loading speech')
       await ensurePermission(sr)
-      if (run !== runRef.current) return
+      if (!current()) return
 
+      const lang = languageRef.current
       setInterim('')
       let readings
-      const order = preferInApp ? [false, true] : [true, false]
-      try {
-        readings = await listen(sr, languageRef.current, order[0])
-      } catch (first) {
-        const message = String(first?.message || first || '')
-        // Heard nothing, or the patient backed out: do not switch methods.
-        if (NOTHING_HEARD.test(message) || message === '0') throw first
-        if (run !== runRef.current) return
-        readings = await listen(sr, languageRef.current, order[1])
-        // Remember what worked on this phone.
-        preferInApp = order[1] === false
+      if (preferPopup) {
+        readings = await listenPopup(sr, lang)
+      } else {
+        try {
+          readings = await listenInApp(sr, lang, (words) => current() && setInterim(words), controlRef.current)
+        } catch (first) {
+          const message = String(first?.message || first || '')
+          if (!current()) return
+          // Listening worked but no words came: say so rather than switch.
+          if (NOTHING_HEARD.test(message) || message === 'tapped' || message === 'pause') {
+            throw new Error('nothing heard')
+          }
+          // The in-app recogniser does nothing on this phone: use Google's dialog.
+          setInterim('')
+          readings = await listenPopup(sr, lang)
+          preferPopup = true
+        }
       }
-      if (run !== runRef.current) return
+      if (!current()) return
 
-      if (!readings.length) {
-        setError(explain('no match'))
-        return
-      }
       const [best, ...rest] = readings
-      callbackRef.current?.(best, languageRef.current, rest)
+      log(`delivered: "${best.slice(0, 40)}"`)
+      callbackRef.current?.(best, lang, rest)
     } catch (err) {
-      if (run !== runRef.current) return
-      const message = String(err?.message || err || '')
-      // The dialog closed with the back button: not an error.
-      if (message === '0') return
-      setError(explain(message))
+      if (!current()) return
+      setError(explain(err?.message || err))
     } finally {
-      if (run === runRef.current) {
+      if (current()) {
         setListening(false)
         setInterim('')
       }
@@ -151,13 +291,15 @@ export function useNativeSpeech({ language = 'en-IN', onFinalResult } = {}) {
   }, [])
 
   /**
-   * Finish listening. Android then delivers what it heard, and `start` above
-   * hands it on: tapping the mic a second time submits, it does not discard.
+   * Finish listening. What was heard so far is submitted: tapping the mic a
+   * second time sends, it does not discard.
    */
   const stop = useCallback(() => {
-    plugin()
-      .then((sr) => sr.stop())
-      .catch(() => {})
+    if (controlRef.current.finish) controlRef.current.finish()
+    else
+      plugin()
+        .then(({ sr }) => sr.stop())
+        .catch(() => {})
   }, [])
 
   const toggle = useCallback(() => {
@@ -169,7 +311,7 @@ export function useNativeSpeech({ language = 'en-IN', onFinalResult } = {}) {
     () => () => {
       runRef.current += 1
       plugin()
-        .then((sr) => sr.stop())
+        .then(({ sr }) => sr.stop())
         .catch(() => {})
     },
     [],
@@ -191,7 +333,7 @@ export function useNativeSpeech({ language = 'en-IN', onFinalResult } = {}) {
 
 /**
  * A readout of what this phone's speech service can do, for the Account
- * screen. Each step has a time limit, so a stalled service shows as such.
+ * screen, followed by the log of the last attempts to listen.
  */
 export async function voiceDiagnostics(language = 'en-IN') {
   const report = []
@@ -210,12 +352,10 @@ export async function voiceDiagnostics(language = 'en-IN') {
     ok: Boolean(window.Capacitor?.isNativePlatform?.()),
     value: `${window.Capacitor?.getPlatform?.() || 'unknown'}`,
   })
-  const sr = await step('Speech plugin', async () => {
-    const p = await withTimeout(plugin(), 8000, 'loading speech')
-    return p
-  })
-  if (!sr) return report
+  const loaded = await step('Speech plugin', () => withTimeout(plugin(), 8000, 'loading speech'))
+  if (!loaded) return report
   report[report.length - 1].value = 'loaded'
+  const { sr } = loaded
   await step('Recogniser available', async () => {
     const { available } = await withTimeout(sr.available(), 8000, 'available')
     if (!available) throw new Error('no recogniser on this phone')
@@ -234,5 +374,12 @@ export async function voiceDiagnostics(language = 'en-IN') {
     return `${have.length}/6 Indian languages: ${have.join(', ') || 'none'}`
   })
   report.push({ label: 'Testing in', ok: true, value: language })
+  report.push({ label: 'Listening mode', ok: true, value: preferPopup ? 'Google voice window' : 'in-app, live words' })
+  const recent = voiceLog()
+  report.push({
+    label: 'Last attempts',
+    ok: true,
+    value: recent.length ? recent.slice(-12).join('\n') : 'none yet: tap the mic first',
+  })
   return report
 }
