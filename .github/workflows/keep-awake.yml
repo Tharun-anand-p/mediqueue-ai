@@ -1,0 +1,33 @@
+# Keeps the free Render API from going to sleep, so anyone opening the demo
+# (judges included) gets an instant answer instead of a one-minute wait.
+#
+# Render's free plan sleeps a web service after 15 minutes without requests.
+# This pings it every 10 minutes. GitHub runs scheduled jobs on a best-effort
+# basis and they can start late, so an external uptime monitor pinging
+# /api/health every 5 minutes is the belt to this braces (see README).
+#
+# Only the API needs this: the three websites are static and never sleep.
+name: Keep the demo awake
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Ping the API (it may take a minute to wake)
+        run: |
+          for attempt in 1 2 3; do
+            if curl -fsS --max-time 90 https://mediqueue-ai-api.onrender.com/api/health; then
+              echo
+              exit 0
+            fi
+            sleep 15
+          done
+          exit 1

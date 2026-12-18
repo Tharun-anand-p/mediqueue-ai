@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom'
 // Resolved by vite.config.js to the one app this build is for, so the other
 // two are never even parsed into the bundle.
 import Root from 'virtual:mediqueue-root'
+import ServerWaking from './components/ServerWaking.jsx'
 import './index.css'
 
 /**
@@ -24,6 +25,7 @@ createRoot(document.getElementById('root')).render(
   <StrictMode>
     <BrowserRouter>
       <Root />
+      <ServerWaking />
     </BrowserRouter>
   </StrictMode>,
 )

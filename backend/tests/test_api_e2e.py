@@ -742,3 +742,47 @@ def test_directory_sorts_by_distance_and_filters_by_kind(api):
 
     private = api.get("/api/hospitals/directory", params={"kind": "PRIVATE"}).json()["results"]
     assert private and all(h["kind"] == "PRIVATE" for h in private)
+
+
+# --- always-on demo: fresh simulated data each day -------------------------
+
+
+def test_demo_data_is_rebuilt_once_on_a_new_day(api):
+    from datetime import timedelta
+
+    from app.core import demo_refresh
+
+    today = date.today()
+    demo_refresh.mark_seeded(today - timedelta(days=1))
+    try:
+        assert demo_refresh.refresh_if_new_day(today) is True
+        assert demo_refresh.seeded_day() == today
+        # Same day again: nothing to do.
+        assert demo_refresh.refresh_if_new_day(today) is False
+        # The rebuilt demo has today's hospitals and live queues.
+        results = api.get("/api/hospitals/directory").json()["results"]
+        assert len(results) >= 10
+    finally:
+        demo_refresh.mark_seeded(None)
+
+
+def test_health_reports_whether_daily_reseed_is_on(api):
+    body = api.get("/api/health").json()
+    assert body["status"] == "ok"
+    assert body["demo_daily_reseed"] is False  # off unless the demo host turns it on
+
+
+def test_first_request_of_a_new_day_refreshes_the_demo_when_switched_on(api, monkeypatch):
+    from datetime import timedelta
+
+    from app import main
+    from app.core import demo_refresh
+
+    monkeypatch.setattr(main.settings, "demo_daily_reseed", True)
+    demo_refresh.mark_seeded(date.today() - timedelta(days=1))
+    try:
+        body = api.get("/api/health").json()
+        assert body["demo_daily_reseed"] is True
+        assert body["demo_data_day"] == date.today().isoformat()
+    finally:
+        demo_refresh.mark_seeded(None)
