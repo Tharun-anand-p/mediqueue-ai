@@ -119,7 +119,7 @@ const STRINGS = {
     hi: 'टोकन लें',
   },
   welcomeTitle: {
-    en: 'Skip the hospital queue',
+    en: 'Skip the hospital wait',
     ta: 'மருத்துவமனை வரிசையில் காத்திருக்க வேண்டாம்',
     ml: 'ആശുപത്രി ക്യൂവിൽ കാത്തുനിൽക്കേണ്ട',
     kn: 'ಆಸ್ಪತ್ರೆ ಸರತಿಯಲ್ಲಿ ಕಾಯಬೇಕಿಲ್ಲ',

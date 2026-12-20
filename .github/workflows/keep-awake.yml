@@ -2,32 +2,54 @@
 # (judges included) gets an instant answer instead of a one-minute wait.
 #
 # Render's free plan sleeps a web service after 15 minutes without requests.
-# This pings it every 10 minutes. GitHub runs scheduled jobs on a best-effort
-# basis and they can start late, so an external uptime monitor pinging
-# /api/health every 5 minutes is the belt to this braces (see README).
+# GitHub's scheduler is best-effort: asked for a run every 10 minutes, it gave
+# one every few hours. So each run stays up and pings for most of GitHub's
+# 6-hour limit, and the next scheduled run waits in the queue and takes over
+# the moment this one ends. An external uptime monitor pinging /api/health
+# every 5 minutes is the second line (see README).
 #
 # Only the API needs this: the three websites are static and never sleep.
 name: Keep the demo awake
 
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "*/15 * * * *"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/keep-awake.yml"
   workflow_dispatch:
 
 permissions: {}
 
+# One pinger at a time, with at most one more waiting to take over.
+concurrency:
+  group: keep-awake
+  cancel-in-progress: false
+
 jobs:
   ping:
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 355
     steps:
-      - name: Ping the API (it may take a minute to wake)
+      - name: Ping the API every 8 minutes for about 5 h 40 min
+        env:
+          URL: https://mediqueue-ai-api.onrender.com/api/health
+          RUN_SECONDS: "20400"
+          EVERY_SECONDS: "480"
         run: |
-          for attempt in 1 2 3; do
-            if curl -fsS --max-time 90 https://mediqueue-ai-api.onrender.com/api/health; then
-              echo
-              exit 0
-            fi
-            sleep 15
+          last_ok=0
+          while [ "$SECONDS" -lt "$RUN_SECONDS" ]; do
+            # A waking server answers 502 at once, so retry for up to 4 minutes.
+            deadline=$((SECONDS + 240)); last_ok=0
+            while [ "$SECONDS" -lt "$deadline" ]; do
+              if curl -fsS --max-time 90 -o /dev/null -w "%{http_code} in %{time_total}s" "$URL"; then
+                echo "  $(date -u +%H:%M:%S)"; last_ok=1; break
+              fi
+              sleep 10
+            done
+            [ "$last_ok" = 1 ] || echo "::warning::No answer for 4 minutes; trying again shortly"
+            sleep "$EVERY_SECONDS"
           done
-          exit 1
+          # Red only if the API was still not answering at the end.
+          [ "$last_ok" = 1 ]

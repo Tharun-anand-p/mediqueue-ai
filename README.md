@@ -309,7 +309,9 @@ takes about a minute) and does not keep its disk. Three things make the demo
 behave like an always-on service anyway, at no cost:
 
 1. **Keep-awake ping.** [`.github/workflows/keep-awake.yml`](.github/workflows/keep-awake.yml)
-   calls `/api/health` every 10 minutes. GitHub may start scheduled jobs late,
+   calls `/api/health` every 8 minutes. GitHub starts scheduled jobs hours
+   late, so each run keeps pinging for about 5 h 40 min and the next one waits
+   in the queue to take over. GitHub can still leave a gap,
    so a free uptime monitor (UptimeRobot, cron-job.org) pinging
    `https://mediqueue-ai-api.onrender.com/api/health` every 5 minutes is the
    reliable second line. One service awake all month uses ~744 of the 750 free

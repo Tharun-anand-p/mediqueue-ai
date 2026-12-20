@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date as date_cls
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -182,7 +182,7 @@ def token_status(
     return {"token": token_dict(db, token, include_qr=token.is_open)}
 
 
-@router.get("/tokens/{token_id}/qr.svg", response_class=None)
+@router.get("/tokens/{token_id}/qr.svg", response_class=Response)
 def token_qr_svg(token_id: int, db: Session = Depends(get_db)):
     """The token's QR code as an SVG.
 
@@ -193,7 +193,6 @@ def token_qr_svg(token_id: int, db: Session = Depends(get_db)):
 
     import qrcode
     import qrcode.image.svg
-    from fastapi.responses import Response
 
     token = db.get(m.Token, token_id)
     if token is None:

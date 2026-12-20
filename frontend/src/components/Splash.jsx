@@ -66,7 +66,7 @@ export default function Splash({ subtitle = 'Smart hospital queues', onDone, min
           <span className="mq-bar absolute inset-y-0 left-0 w-2/5 rounded-full bg-white" />
         </span>
         <span className="text-[11px] font-medium uppercase tracking-[0.2em] text-white/55">
-          Speak · Find · Skip the queue
+          Speak · Find · Skip the wait
         </span>
       </span>
     </button>
