@@ -4,9 +4,10 @@
 # Render's free plan sleeps a web service after 15 minutes without requests.
 # GitHub's scheduler is best-effort: asked for a run every 10 minutes, it gave
 # one every few hours. So each run stays up and pings for most of GitHub's
-# 6-hour limit, and the next scheduled run waits in the queue and takes over
-# the moment this one ends. An external uptime monitor pinging /api/health
-# every 5 minutes is the second line (see README).
+# 6-hour limit, then starts the next run itself, so the chain does not depend
+# on the scheduler. The schedule only restarts the chain if it ever breaks.
+# It stops on STOP_ON. To stop it sooner, disable this workflow. An external
+# uptime monitor is the second line (see docs/DEPLOYMENT.md).
 #
 # Only the API needs this: the three websites are static and never sleep.
 name: Keep the demo awake
@@ -19,8 +20,17 @@ on:
     paths:
       - ".github/workflows/keep-awake.yml"
   workflow_dispatch:
+    inputs:
+      seconds:
+        description: "How long to keep pinging (seconds)"
+        default: "20400"
 
-permissions: {}
+# Needed only to start the next run of this same workflow.
+permissions:
+  actions: write
+
+env:
+  STOP_ON: "2027-03-31"
 
 # One pinger at a time, with at most one more waiting to take over.
 concurrency:
@@ -35,9 +45,10 @@ jobs:
       - name: Ping the API every 8 minutes for about 5 h 40 min
         env:
           URL: https://mediqueue-ai-api.onrender.com/api/health
-          RUN_SECONDS: "20400"
+          RUN_SECONDS: ${{ inputs.seconds || '20400' }}
           EVERY_SECONDS: "480"
         run: |
+          [[ "$(date -u +%F)" < "$STOP_ON" ]] || { echo "Past $STOP_ON: the demo period is over."; exit 0; }
           last_ok=0
           while [ "$SECONDS" -lt "$RUN_SECONDS" ]; do
             # A waking server answers 502 at once, so retry for up to 4 minutes.
@@ -53,3 +64,15 @@ jobs:
           done
           # Red only if the API was still not answering at the end.
           [ "$last_ok" = 1 ]
+
+      - name: Start the next run
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$(date -u +%F)" < "$STOP_ON" ]] || exit 0
+          for attempt in 1 2 3 4 5; do
+            gh workflow run keep-awake.yml --repo "$GITHUB_REPOSITORY" --ref main && exit 0
+            sleep 20
+          done
+          exit 1

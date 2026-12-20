@@ -8,7 +8,9 @@ Three backends, chosen by ``MEDIQUEUE_STT_BACKEND``:
 
 ``browser``   The Web Speech API runs in the patient's browser. The backend
               only ever receives finished text. This is the prototype default:
-              no key, no audio upload, works offline-ish on a phone.
+              no key, and no audio reaches our server. The browser itself may
+              use its vendor's cloud (Chrome uses Google's), so this is not
+              claimed as on-device.
 ``cloud``     Audio is sent to a cloud provider. This is what the project
               abstract specifies for the prototype.
 ``ondevice``  The seam for running a speech model on the device itself, which
@@ -77,11 +79,11 @@ class BrowserSpeechRecognizer:
     """The browser did the recognising; this just validates and labels it.
 
     Chosen as the prototype default because it needs no API key and no audio
-    ever reaches the server, which keeps the demo honest about privacy.
+    ever reaches our server.
     """
 
     name = "browser-web-speech-api"
-    on_device = True  # runs in the patient's own browser
+    on_device = False  # Chrome and Android may recognise in Google's cloud
 
     def transcribe(self, audio: bytes, language: str = DEFAULT_LANGUAGE) -> Transcript:
         raise DomainError(

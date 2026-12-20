@@ -32,6 +32,9 @@ dist-ssr/
 Thumbs.db
 desktop.ini
 
+# Local drafts of the video and deck (the final ones are in pitch/)
+deliverables/
+
 # Logs
 *.log
 npm-debug.log*

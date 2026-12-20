@@ -46,7 +46,7 @@ fast and tolerant of patchy networks** [10].
 **What we did.**
 - **Voice first**, in English, Tamil, Malayalam, Kannada, Telugu and Hindi.
 - **Every tab has an icon and a word**, and the word is in the patient's language.
-- **Three tabs, no menus.** Find care, My token, Account; nothing deeper than one level.
+- **Four tabs, no menus.** Find care, Hospitals, My token, Account; nothing deeper than one level.
 - **The language is remembered.** On first launch it follows the phone's language.
 - **The app is light:** about 100 kB of JavaScript over the network. The web
   version caches its shell, so it opens on a bad connection. It never caches
